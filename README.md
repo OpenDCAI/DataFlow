@@ -234,6 +234,27 @@ After running, the operator will append the generated results into output_key. F
 ]
 ```
 
+### Using a Perspective-compatible scoring service
+
+[Google Perspective](https://perspectiveapi.com/) runs through December 31, 2026.
+To use another service, pass its full scoring URL to `PerspectiveAPIServing`.
+Only the default Google endpoint reads `GOOGLE_API_KEY`. For a custom endpoint,
+pass its own `api_key` or omit it for a local service without authentication.
+
+```python
+from dataflow.operators.general_text import PerspectiveFilter
+from dataflow.serving import PerspectiveAPIServing
+
+serving = PerspectiveAPIServing(api_url="http://localhost:8080/v1alpha1/comments:analyze")
+text_filter = PerspectiveFilter(serving=serving, max_score=0.5)
+```
+
+Use a trusted endpoint. Each request sends the text in the JSON body and the
+optional API key in the `key` query parameter. The adapter uses the first span
+score when available and otherwise reads the summary score. Recalibrate thresholds
+when changing models. The filter keeps rows that fail scoring and records their
+scores as `NaN`. If every item in a nonempty batch fails, the service raises `RuntimeError`.
+
 <details>
 <summary><h2>🛠️ 7. Pipelines (Click to expand)</h2></summary>
 
@@ -622,12 +643,3 @@ The DataFlow paper has been accepted for publication in the **Proceedings of the
     on Xiaohongshu: <strong>26133106768</strong>
   </sub>
 </div>
-
-### Alternative Perspective endpoints
-
-The Perspective adapter accepts optional `api_endpoint` (the full API base URL,
-including `/v1alpha1/`) and `discovery_service_url` (a compatible discovery JSON
-URL). Omit both to retain Google defaults. To remove the Google dependency,
-configure both URLs. Only use trusted endpoints: requests include your API key
-and text. A different model requires fresh threshold calibration; its scores
-must not be compared as though they were Google Perspective scores.
