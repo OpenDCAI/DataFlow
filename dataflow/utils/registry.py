@@ -1,16 +1,14 @@
+import ast
 import importlib
-import importlib.util
-import sys
-import types
 import os
-from dataflow.logger import get_logger
+import types
 from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
 
-import ast
-from pathlib import Path
+from dataflow.logger import get_logger
+
 
 def generate_import_structure_from_type_checking(source_file: str, base_path: str) -> dict:
     source = Path(source_file).read_text(encoding="utf-8")
@@ -271,11 +269,7 @@ class LazyLoader(types.ModuleType):
         self._import_structure = import_structure
         self._loaded_classes = {}
         self._base_folder = Path(__file__).resolve().parents[2]
-        # Use an absolute __path__: child processes (e.g. multiprocessing
-        # workers spawned by operators) import modules by name and may run with
-        # a different cwd, so a relative path would fail to resolve.
-        _path = Path(path)
-        self.__path__ = [str(_path if _path.is_absolute() else (self._base_folder / _path))]
+        self.__path__ = [str(self._base_folder / path)]
         self.__all__ = list(import_structure.keys())
         
     def _import_all(self):
@@ -283,76 +277,10 @@ class LazyLoader(types.ModuleType):
             self.__getattr__(cls_name)
 
     def _load_class_from_file(self, file_path, class_name):
-        """
-        从指定文件中加载类。
-
-        :param file_path: 脚本文件的路径
-        :param class_name: 类的名字
-        :return: 类对象
-        """
-        p = Path(file_path)
-        if p.is_absolute():
-            abs_file_path = str(p)
-        else:
-            abs_file_path = str(Path(self._base_folder) / p)
-        if not os.path.exists(abs_file_path):
-            raise FileNotFoundError(abs_file_path)
-        rel_path = Path(abs_file_path).relative_to(self._base_folder)
-        # 去掉后缀得到 ('dataflow', 'operators', 'generate', ... , 'question_generator')
-        rel_parts = rel_path.with_suffix('').parts
-        prefix_parts = tuple(self.__name__.split('.'))
-        if rel_parts[:len(prefix_parts)] == prefix_parts:
-            rel_parts = rel_parts[len(prefix_parts):]
-        mod_name = '.'.join((*prefix_parts, *rel_parts))
-        logger = get_logger()
-        # 动态加载模块
-
-        # Reuse an already-imported module when it provides the requested class.
-        # Re-executing the same file creates a *new* module object and new class
-        # objects while earlier instances still reference the old ones, which
-        # breaks pickling with "it's not the same object as ..." (e.g. when the
-        # sandbox evaluator spawns a multiprocessing worker).
-        module = sys.modules.get(mod_name)
-        if module is not None and hasattr(module, class_name):
-            module_file = getattr(module, "__file__", None)
-            if module_file is None or os.path.realpath(module_file) == os.path.realpath(abs_file_path):
-                return getattr(module, class_name)
-
-        try:
-            parts = mod_name.split(".")
-            for i in range(1, len(parts)):
-                parent = ".".join(parts[:i])
-                if parent not in sys.modules:
-                    dummy_mod = importlib.util.module_from_spec(
-                        importlib.util.spec_from_loader(parent, loader=None)
-                    )
-                    dummy_mod.__path__ = [os.path.dirname(abs_file_path)]
-                    sys.modules[parent] = dummy_mod
-
-            spec = importlib.util.spec_from_file_location(mod_name, abs_file_path)
-            logger.debug(f"LazyLoader {self.__path__} successfully imported spec {spec.__str__()}")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = module
-            logger.debug(f"LazyLoader {self.__path__} successfully imported module {module.__str__()} from spec {spec.__str__()}")
-            logger.debug(f"Module name: {module.__name__}")
-            logger.debug(f"Module file: {module.__file__}")
-            logger.debug(f"Module package: {module.__package__}")
-            spec.loader.exec_module(module)
-
-        except Exception as e:
-            import traceback
-            logger.exception("Import failed for %s from %s", mod_name, abs_file_path)
-            # 可选：再打印一份，CI 日志更清楚
-            print("=== Lazy import traceback ===")
-            print("Module:", mod_name)
-            print("File:", abs_file_path)
-            print("".join(traceback.format_exception(e)))
-            raise
-
-
-        # 提取类
-        if not hasattr(module, class_name):
-            raise AttributeError(f"Class {class_name} not found in {abs_file_path}")
+        """按包内相对模块名导入，让 Python 管理模块缓存和失败清理。"""
+        relative_path = (self._base_folder / file_path).relative_to(self.__path__[0])
+        module_name = ".".join(relative_path.with_suffix("").parts)
+        module = importlib.import_module(f".{module_name}", self.__name__)
         return getattr(module, class_name)
 
     def __getattr__(self, item):
