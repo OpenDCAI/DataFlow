@@ -44,3 +44,19 @@ def test_letter_emoticons_do_not_eat_word_endings():
         "Name and: bob",
         "Read: this; sound: ok",
     ]
+
+
+@pytest.mark.cpu
+def test_preserves_word_starts_identifiers_and_times():
+    texts = ["key:Done", "EXPRESS", "item_XD", "12:30", "name:Þora"]
+    assert _refine(texts) == texts
+
+
+@pytest.mark.cpu
+def test_emoticons_next_to_chinese_text():
+    assert _refine(["好开心XD", "哈哈:D哈哈"]) == ["好开心", "哈哈哈哈"]
+
+
+@pytest.mark.cpu
+def test_adjacent_emoticons_are_removed_as_a_run():
+    assert _refine(["XDXD", "XDQQ:)", ":DXD", "XDXData"]) == ["", "", "", "XDXData"]
