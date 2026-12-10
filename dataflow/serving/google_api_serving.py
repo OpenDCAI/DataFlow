@@ -1,57 +1,71 @@
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import requests
 from tqdm import tqdm
-from googleapiclient import discovery
+
 from dataflow.core import LLMServingABC
 
-class PerspectiveAPIServing(LLMServingABC):
-    """Service adapter for Google Perspective API."""
-    def __init__(self, max_workers: int = 10):
-        self.api_key = os.environ.get("GOOGLE_API_KEY")
-        if self.api_key is None:
-            raise ValueError("Lack of Google API_KEY")
-        self.max_workers = max_workers
-        self.client = discovery.build(
-            "commentanalyzer",
-            "v1alpha1",
-            developerKey=self.api_key,
-            discoveryServiceUrl="https://commentanalyzer.googleapis.com/$discovery/rest?version=v1alpha1",
-            static_discovery=False,
-        )
 
+_GOOGLE_API_URL = "https://commentanalyzer.googleapis.com/v1alpha1/comments:analyze"
+
+
+class PerspectiveAPIServing(LLMServingABC):
+    """Score text using Google Perspective or a compatible comments:analyze URL."""
+
+    def __init__(
+        self,
+        max_workers: int = 10,
+        *,
+        api_url: str | None = None,
+        api_key: str | None = None,
+    ):
+        # Never forward ambient Google credentials to a custom endpoint.
+        if api_url is None:
+            api_url = _GOOGLE_API_URL
+            api_key = api_key or os.environ.get("GOOGLE_API_KEY")
+            if not api_key:
+                raise ValueError("Set GOOGLE_API_KEY or pass api_key for Google Perspective.")
+
+        self.api_url = api_url
+        self.api_key = api_key
+        self.max_workers = max_workers
 
     def _call_api(self, text: str) -> float:
-        """Invoke the Perspective API for a single text chunk and return toxicity score."""
-        analyze_request = {
-            'comment': { 'text': text },
-            'requestedAttributes': {'TOXICITY': {}}
-        }
-
-        response = self.client.comments().analyze(body=analyze_request).execute()
-        # extract the first span score
-        return response['attributeScores']['TOXICITY']['spanScores'][0]['score']['value']
+        response = requests.post(
+            self.api_url,
+            params={"key": self.api_key},
+            json={"comment": {"text": text}, "requestedAttributes": {"TOXICITY": {}}},
+            timeout=30,
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+        scores = response.json()["attributeScores"]["TOXICITY"]
+        # Preserve the original first-span score when the service provides spans.
+        spans = scores.get("spanScores")
+        score = spans[0]["score"] if spans else scores["summaryScore"]
+        return float(score["value"])
 
     def generate_from_input(self, user_inputs: list[str]) -> list[float]:  # type: ignore
-        """
-        Process a list of input texts concurrently and return toxicity scores.
-        """
-        scores: dict[int, float] = {}
+        """Return scores in input order, keeping NaN for individual failures."""
+        scores = [math.nan] * len(user_inputs)
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            futures = {executor.submit(self._call_api, text): idx
-                       for idx, text in enumerate(user_inputs)}
-            for fut in tqdm(as_completed(futures), total=len(futures), desc="Scoring"): 
-                idx = futures[fut]
+            futures = {executor.submit(self._call_api, text): i for i, text in enumerate(user_inputs)}
+            for future in tqdm(as_completed(futures), total=len(futures), desc="Scoring"):
                 try:
-                    scores[idx] = fut.result()
-                except Exception as e:
-                    scores[idx] = float('nan')
-        return [scores[i] for i in range(len(user_inputs))]
+                    scores[futures[future]] = future.result()
+                except (requests.RequestException, KeyError, TypeError, ValueError):
+                    continue
+
+        if scores and all(math.isnan(score) for score in scores):
+            raise RuntimeError(
+                "Perspective scoring failed for all inputs. Check the API URL, key and response format."
+            )
+        return scores
 
     def start_serving(self) -> None:
-        """Perspective API serving is ready immediately after initialization."""
-        return
+        """HTTP requests need no startup."""
 
     def cleanup(self) -> None:
-        """Cleanup any resources or open connections if necessary."""
-        # No persistent resources to clean up
-        return
+        """No persistent connections to close."""

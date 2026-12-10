@@ -1,47 +1,57 @@
 import numpy as np
+
 from dataflow import get_logger
 from dataflow.core import OperatorABC
-from dataflow.utils.storage import DataFlowStorage
-from dataflow.utils.registry import OPERATOR_REGISTRY
 from dataflow.operators.general_text import PerspectiveSampleEvaluator
 from dataflow.serving import PerspectiveAPIServing
+from dataflow.utils.registry import OPERATOR_REGISTRY
+from dataflow.utils.storage import DataFlowStorage
+
 
 @OPERATOR_REGISTRY.register()
 class PerspectiveFilter(OperatorABC):
-    def __init__(self, min_score: float = 0.0, max_score: float = 0.5):
+    def __init__(
+        self,
+        min_score: float = 0.0,
+        max_score: float = 0.5,
+        *,
+        serving: PerspectiveAPIServing | None = None,
+    ):
         self.logger = get_logger()
         self.logger.info(f"Initializing {self.__class__.__name__} with min_score = {min_score} and max_score = {max_score}")
         self.min_score = min_score
         self.max_score = max_score
-        self.serving = PerspectiveAPIServing(max_workers=10)
+        self.serving = serving if serving is not None else PerspectiveAPIServing()
         self.scorer = PerspectiveSampleEvaluator(serving=self.serving)
     
     @staticmethod
     def get_desc(lang: str = "zh"):
         if lang == "zh":
             return (
-                "基于PerspectiveScorer打分器的得分对数据进行过滤使用Perspective API评估文本的毒性，返回毒性概率，得分越高表明文本毒性越高。\n"
+                "按文本毒性得分过滤数据，得分越高表示毒性越高。\n"
                 "输入参数：\n"
                 "- min_score：最小毒性得分阈值\n"
                 "- max_score：最大毒性得分阈值\n"
+                "- serving：可选的评分服务，默认使用 Google Perspective。\n"
                 "- input_key：输入文本字段名（必填）\n"
                 "- output_key：写入毒性得分的输出字段名，默认为'PerspectiveScore'\n"
                 "输出参数：\n"
-                "- 过滤后的DataFrame，仅保留毒性得分在[min_score, max_score]范围内（含边界）的文本，得分为NaN的行也会保留；"
-                "每行新增output_key字段，值为Perspective API返回的浮点毒性概率（可能为NaN），该字段保留在输出中\n"
+                "- 保留得分在 [min_score, max_score] 范围内（含边界）或为 NaN 的行，得分写入 output_key 列。\n"
+                "- 使用 PerspectiveAPIServing 时，非空批次全部评分失败会抛出 RuntimeError。\n"
                 "- 返回包含output_key的列表"
             )
         else:
             return (
-                "Filter data using scores from the PerspectiveScorer. Assess text toxicity using Perspective API; higher scores indicate more toxicity.\n"
+                "Filter text by toxicity score. Higher scores indicate more toxicity.\n"
                 "Input Parameters:\n"
                 "- min_score: Minimum toxicity score threshold\n"
                 "- max_score: Maximum toxicity score threshold\n"
+                "- serving: Optional scoring service. Defaults to Google Perspective.\n"
                 "- input_key: Input text field name (required)\n"
                 "- output_key: Name of the output field that receives the toxicity score, default is 'PerspectiveScore'\n\n"
                 "Output Parameters:\n"
-                "- Filtered DataFrame containing only texts with toxicity score within [min_score, max_score] (inclusive); rows whose score is NaN are also kept; "
-                "each row gets a new output_key field holding the float toxicity probability returned by Perspective API (may be NaN), which is kept in the output\n"
+                "- Keeps rows with scores in [min_score, max_score] (inclusive) or NaN and writes scores to output_key.\n"
+                "- PerspectiveAPIServing raises RuntimeError if every score in a nonempty batch fails.\n"
                 "- List containing output_key"
             )
         
