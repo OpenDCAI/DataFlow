@@ -32,7 +32,7 @@
 
 [![Discord Online](https://img.shields.io/discord/1479323317096939551?logo=discord&label=discord&color=%235966F0)](https://discord.gg/e4mKEaFptu)
 [![wechat](https://img.shields.io/badge/wechat-brightgreen?logo=wechat&logoColor=white)](https://github.com/user-attachments/assets/3c2e5d4d-d1ea-4d8c-9146-ff14e657e857)
-
+[![中关村学院 GitHub 组织](https://img.shields.io/badge/Linked%20to-bjzgcai%20Org-blue?logo=github)](https://github.com/bjzgcai)
 
 
 <a href="https://trendshift.io/repositories/16045" target="_blank"><img src="https://trendshift.io/api/badge/repositories/16045" alt="OpenDCAI%2FDataFlow | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
@@ -174,6 +174,26 @@ This section highlights open-source projects, research works, and applications b
   - `Embodied AI` · `Robotics` · `Data Cleaning` · `LeRobot`
   - A DataFlow extension for organizing robot-collected step labels and time ranges, planning cleaning intervals, and exporting validated LeRobot v2.1 datasets from supported sources.
   - **Maintainer:** [Pyromind Dynamics](https://pyromind.ai/)
+
+- **[dataflow-finance-qa](https://github.com/DingNova/dataflow-finance-qa)** [![GitHub Stars](https://img.shields.io/github/stars/DingNova/dataflow-finance-qa?style=social)](https://github.com/DingNova/dataflow-finance-qa)
+  - `Finance` · `QA Generation` · `Hallucination Filtering` · `Data Cleaning`
+  - A DataFlow extension that turns financial PDFs (annual reports, research notes) into source-grounded QA datasets, with LLM hallucination filtering and numeric-consistency refinement.
+  - **Maintainer:** [DingNova](https://github.com/DingNova)
+
+- **[dataflow-finance-text2sql](https://github.com/DingNova/dataflow-finance-text2sql)** [![GitHub Stars](https://img.shields.io/github/stars/DingNova/dataflow-finance-text2sql?style=social)](https://github.com/DingNova/dataflow-finance-text2sql)
+  - `Finance` · `Text2SQL` · `Data Cleaning` · `Evaluation`
+  - A DataFlow extension for financial Text2SQL with schema linking, syntax validation, and error-driven SQL repair.
+  - **Maintainer:** [DingNova](https://github.com/DingNova)
+
+- **[dataflow-finance-compliance](https://github.com/DingNova/dataflow-finance-compliance)** [![GitHub Stars](https://img.shields.io/github/stars/DingNova/dataflow-finance-compliance?style=social)](https://github.com/DingNova/dataflow-finance-compliance)
+  - `Finance` · `Compliance` · `PII Masking` · `Data Cleaning`
+  - A DataFlow extension for financial text compliance governance: PII masking, rule-based compliance filtering, risk evaluation, and disclaimer injection.
+  - **Maintainer:** [DingNova](https://github.com/DingNova)
+
+- **[dataflow-finance-eval](https://github.com/DingNova/dataflow-finance-eval)** [![GitHub Stars](https://img.shields.io/github/stars/DingNova/dataflow-finance-eval?style=social)](https://github.com/DingNova/dataflow-finance-eval)
+  - `Finance` · `Evaluation` · `Hallucination Detection`
+  - A DataFlow extension for deterministic evaluation of financial QA accuracy, SQL accuracy, and hallucination rate, with aggregated reporting.
+  - **Maintainer:** [DingNova](https://github.com/DingNova)
 
 Have a project built with DataFlow? We welcome community contributions via Pull Requests. See the [DataFlow Ecosystem Guide](https://opendcai.github.io/DataFlow-Doc/en/guide/df_ecosystem/) for guidance on creating a DataFlow extension.
 
