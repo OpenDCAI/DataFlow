@@ -243,9 +243,9 @@ class LazyFileStorage(DataFlowStorage):
             raise FileNotFoundError(f"File {file_path} does not exist. Please check the path.")
         try:
             if file_type == "json":
-                return pd.read_json(file_path)
+                return pd.read_json(file_path, dtype=False, convert_dates=False)
             elif file_type == "jsonl":
-                return pd.read_json(file_path, lines=True)
+                return pd.read_json(file_path, lines=True, dtype=False, convert_dates=False)
             elif file_type == "csv":
                 return pd.read_csv(file_path)
             elif file_type == "parquet":
@@ -581,9 +581,9 @@ class FileStorage(DataFlowStorage):
         # Load file based on type
         try:
             if file_type == "json":
-                return pd.read_json(file_path)
+                return pd.read_json(file_path, dtype=False, convert_dates=False)
             elif file_type == "jsonl":
-                return pd.read_json(file_path, lines=True)
+                return pd.read_json(file_path, lines=True, dtype=False, convert_dates=False)
             elif file_type == "csv":
                 return pd.read_csv(file_path)
             elif file_type == "parquet":
@@ -1180,7 +1180,7 @@ class StreamBatchedFileStorage(BatchedFileStorage):
 
         try:
             if file_type == "jsonl":
-                return pd.read_json(file_path, lines=True, chunksize=batchsize)
+                return pd.read_json(file_path, lines=True, chunksize=batchsize, dtype=False, convert_dates=False)
             elif file_type == "csv":
                 return pd.read_csv(file_path, chunksize=batchsize)
             return super()._load_local_file(file_path, file_type)
