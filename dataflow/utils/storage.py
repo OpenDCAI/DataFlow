@@ -5,6 +5,7 @@ import tempfile
 import weakref
 
 from dataflow import get_logger
+import numpy as np
 import pandas as pd
 import json
 from typing import Any, Dict, Literal, Generator
@@ -332,8 +333,11 @@ class LazyFileStorage(DataFlowStorage):
                 return obj.encode('utf-8', 'replace').decode('utf-8')
             elif isinstance(obj, dict):
                 return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, list):
+            elif isinstance(obj, (list, tuple, np.ndarray)):
+                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
                 return [clean_surrogates(item) for item in obj]
+            elif isinstance(obj, np.generic):
+                return obj.item()
             elif isinstance(obj, (int, float, bool)) or obj is None:
                 return obj
             else:
@@ -682,8 +686,11 @@ class FileStorage(DataFlowStorage):
                 return obj.encode('utf-8', 'replace').decode('utf-8')
             elif isinstance(obj, dict):
                 return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, list):
+            elif isinstance(obj, (list, tuple, np.ndarray)):
+                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
                 return [clean_surrogates(item) for item in obj]
+            elif isinstance(obj, np.generic):
+                return obj.item()
             elif isinstance(obj, (int, float, bool)) or obj is None:
                 # 数字、布尔值和None直接返回
                 return obj
@@ -1075,8 +1082,11 @@ class BatchedFileStorage(FileStorage):
                 return obj.encode('utf-8', 'replace').decode('utf-8')
             elif isinstance(obj, dict):
                 return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, list):
+            elif isinstance(obj, (list, tuple, np.ndarray)):
+                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
                 return [clean_surrogates(item) for item in obj]
+            elif isinstance(obj, np.generic):
+                return obj.item()
             elif isinstance(obj, (int, float, bool)) or obj is None:
                 # 数字、布尔值和None直接返回
                 return obj
