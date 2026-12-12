@@ -51,7 +51,7 @@ class ColonEndFilter(OperatorABC):
         self.logger.info(f"Running {self.__class__.__name__}...")
         colon_end_checks = []
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 colon_end_checks.append(not text.endswith(':'))
             else:
                 colon_end_checks.append(0)
@@ -112,7 +112,7 @@ class SentenceNumberFilter(OperatorABC):
         SENT_PATTERN = re.compile(r'\b[^.!?\n]+[.!?]*', flags=re.UNICODE)
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 num_sentence = len(SENT_PATTERN.findall(text))
                 valid_check.append(self.min_sentences <= num_sentence <= self.max_sentences)
             else:
@@ -228,7 +228,7 @@ class LineEndWithEllipsisFilter(OperatorABC):
         ellipsis = ["...", "…"]
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 raw_lines = split_paragraphs(text=text, normalizer=lambda x: x, remove_empty=True)
                 num_lines = len(raw_lines)
 
@@ -297,7 +297,7 @@ class ContentNullFilter(OperatorABC):
         null_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            null_checks.append(text is not None and text.strip() != '')
+            null_checks.append(isinstance(text, str) and text.strip() != '')
 
         null_checks = np.array(null_checks, dtype=int)
 
@@ -359,7 +359,7 @@ class SymbolWordRatioFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 raw_words = tuple(WordPunctTokenizer().tokenize(text))
                 num_words = len(raw_words)
                 num_symbols = float(sum(text.count(symbol) for symbol in self.symbol))
@@ -448,6 +448,9 @@ class AlphaWordsFilter(OperatorABC):
         valid_checks = []
         
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
+            if not isinstance(text, str):
+                valid_checks.append(False)
+                continue
             if self.use_tokenizer:
                 words = word_tokenize(text)
             else:
@@ -526,7 +529,7 @@ class HtmlEntityFilter(OperatorABC):
         all_entities = full_entities_1 + full_entities_2 + full_entities_3 + full_entities_4 + half_entities
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 has_html_entity = any(entity in text for entity in all_entities)
                 valid_checks.append(not has_html_entity)
             else:
@@ -592,7 +595,7 @@ class IDCardFilter(OperatorABC):
         pattern = re.compile(r"(身\s{0,10}份|id\s{0,10}number\s{0,10}|identification|identity|\s{0,10}ID\s{0,10}No\s{0,10}|id\s{0,10}card\s{0,10}|NRIC\s{0,10}number\s{0,10}|IC\s{0,10}number\s{0,10}|resident\s{0,10}registration\s{0,10}|I.D.\s{0,10}Number\s{0,10})", re.I)
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 matches = pattern.findall(text)
                 has_too_many_id_terms = len(matches) >= self.threshold
                 valid_checks.append(not has_too_many_id_terms)
@@ -658,7 +661,7 @@ class NoPuncFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 paragraphs = text.split('\n')
                 max_word_count = 0
                 for paragraph in paragraphs:
@@ -739,7 +742,7 @@ class SpecialCharacterFilter(OperatorABC):
 
         valid_checks = []
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 # Check for special characters using regular expressions
                 has_special_character = any(re.search(pattern, text) for pattern in speclai_character)
                 valid_checks.append(not has_special_character)
@@ -805,7 +808,7 @@ class WatermarkFilter(OperatorABC):
         valid_checks = []
         
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 matches = re.search('|'.join(self.watermarks), text)
                 valid_checks.append(matches is None)
             else:
@@ -873,7 +876,7 @@ class MeanWordLengthFilter(OperatorABC):
         valid_checks = []
         
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 normalized_words = text.split()
                 num_words = len(normalized_words)
 
@@ -968,7 +971,7 @@ class StopWordFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 if self.use_tokenizer:
                     words = word_tokenize(text.lower())
                 else:
@@ -1042,7 +1045,7 @@ class CurlyBracketFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 num = text.count('{') + text.count('}')
                 ratio = num / len(text) if len(text) != 0 else 0
                 valid_checks.append(ratio < self.threshold)
@@ -1126,7 +1129,7 @@ class CapitalWordsFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 if self.use_tokenizer:
                     words = word_tokenize(text)
                 else:
@@ -1202,7 +1205,7 @@ class LoremIpsumFilter(OperatorABC):
         SEARCH_REGEX = re.compile(r"lorem ipsum", re.IGNORECASE)
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 normalized_content = text.lower()
                 num_occurrences = len(SEARCH_REGEX.findall(normalized_content))
 
@@ -1270,7 +1273,7 @@ class UniqueWordsFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 normalized_text = text.lower()
                 normalized_words = tuple(normalized_text.split())
                 num_normalized_words = len(normalized_words)
@@ -1344,7 +1347,7 @@ class CharNumberFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 # Remove whitespace and count the number of characters
                 text = text.strip().replace(" ", "").replace("\n", "").replace("\t", "")
                 num_char = len(text)
@@ -1417,7 +1420,7 @@ class LineStartWithBulletpointFilter(OperatorABC):
         ]
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 raw_lines = split_paragraphs(text=text, normalizer=lambda x: x, remove_empty=True)
                 num_lines = len(raw_lines)
                 
@@ -1490,7 +1493,7 @@ class LineWithJavascriptFilter(OperatorABC):
         valid_checks = []
 
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            if text:
+            if isinstance(text, str) and text:
                 normalized_lines = split_paragraphs(text=text, normalizer=normalize, remove_empty=True)
                 num_lines = len(normalized_lines)
 
