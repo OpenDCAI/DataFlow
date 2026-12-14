@@ -85,7 +85,7 @@ class MinerUABC(OperatorABC):
             with open(output_file,"w", encoding="utf-8") as f:
                 f.write(result)
         except Exception as e:
-            logger.error("Error during extract this file or link: ", e)
+            logger.error("Error during extract this file or link: %s", e)
 
         return output_file
 
