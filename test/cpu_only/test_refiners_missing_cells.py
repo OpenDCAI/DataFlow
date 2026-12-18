@@ -42,6 +42,7 @@ REFINERS = [
 ]
 
 
+@pytest.mark.cpu
 @pytest.mark.parametrize("module_name, class_name, sample", REFINERS)
 def test_missing_cells_pass_through(module_name, class_name, sample):
     module = importlib.import_module(f"dataflow.operators.general_text.refine.{module_name}")
@@ -72,6 +73,7 @@ class _Text:
         self.text = text
 
 
+@pytest.mark.cpu
 @pytest.mark.parametrize(
     "module_name, class_name, dependency, attrs",
     [
