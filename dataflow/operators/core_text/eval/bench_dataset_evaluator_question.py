@@ -196,7 +196,7 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
         stats_df = pd.DataFrame([stats])
         
         # 直接将统计信息写入到self.eval_result_path
-        os.makedirs(os.path.dirname(self.eval_result_path), exist_ok=True)
+        os.makedirs(os.path.dirname(self.eval_result_path) or ".", exist_ok=True)
         stats_df.to_json(self.eval_result_path, orient="records", force_ascii=False, indent=2)
         self.logger.success(f"Statistics saved to {self.eval_result_path}")
         
