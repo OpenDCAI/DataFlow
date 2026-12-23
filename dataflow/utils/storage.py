@@ -13,6 +13,28 @@ import os
 import copy
 from dataflow.utils.jsonl_reader import JSONLReadPolicy
 
+
+def _clean_surrogates(obj: Any) -> Any:
+    """Clean invalid Unicode surrogates and normalize NumPy values for storage."""
+    if isinstance(obj, str):
+        return obj.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(obj, np.ndarray):
+        # tolist() returns a scalar for 0-D arrays and nested lists otherwise.
+        return _clean_surrogates(obj.tolist())
+    if isinstance(obj, np.generic):
+        return obj.item()
+    if isinstance(obj, dict):
+        return {k: _clean_surrogates(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_clean_surrogates(item) for item in obj]
+    if obj is None or isinstance(obj, (int, float, bool)):
+        return obj
+    try:
+        return _clean_surrogates(str(obj))
+    except Exception:
+        return obj
+
+
 class DataFlowStorage(ABC):
     """
     Abstract base class for data storage.
@@ -328,27 +350,9 @@ class LazyFileStorage(DataFlowStorage):
         将数据写入内存缓冲（目标 step = operator_step + 1），不触盘。
         返回该 step 对应未来落盘的文件路径，便于日志对齐。
         """
-        def clean_surrogates(obj):
-            if isinstance(obj, str):
-                return obj.encode('utf-8', 'replace').decode('utf-8')
-            elif isinstance(obj, dict):
-                return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, (list, tuple, np.ndarray)):
-                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
-                return [clean_surrogates(item) for item in obj]
-            elif isinstance(obj, np.generic):
-                return obj.item()
-            elif isinstance(obj, (int, float, bool)) or obj is None:
-                return obj
-            else:
-                try:
-                    return clean_surrogates(str(obj))
-                except Exception:
-                    return obj
-
         if isinstance(data, list):
             if len(data) > 0 and isinstance(data[0], dict):
-                cleaned_data = [clean_surrogates(item) for item in data]
+                cleaned_data = [_clean_surrogates(item) for item in data]
                 dataframe = pd.DataFrame(cleaned_data)
             else:
                 raise ValueError(f"Unsupported data type: {type(data[0]) if data else 'empty list'}")
@@ -357,9 +361,9 @@ class LazyFileStorage(DataFlowStorage):
             # replacement and exists since pandas 2.1, so keep a fallback for
             # environments that still run an older pandas.
             if hasattr(data, "map"):
-                dataframe = data.map(clean_surrogates)
+                dataframe = data.map(_clean_surrogates)
             else:
-                dataframe = data.applymap(clean_surrogates)
+                dataframe = data.applymap(_clean_surrogates)
         else:
             raise ValueError(f"Unsupported data type: {type(data)}")
 
@@ -679,40 +683,17 @@ class FileStorage(DataFlowStorage):
         Write data to current file managed by storage.
         data: Any, the data to write, it should be a dataframe, List[dict], etc.
         """
-        def clean_surrogates(obj):
-            """递归清理数据中的无效Unicode代理对字符"""
-            if isinstance(obj, str):
-                # 替换无效的Unicode代理对字符（如\udc00）
-                return obj.encode('utf-8', 'replace').decode('utf-8')
-            elif isinstance(obj, dict):
-                return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, (list, tuple, np.ndarray)):
-                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
-                return [clean_surrogates(item) for item in obj]
-            elif isinstance(obj, np.generic):
-                return obj.item()
-            elif isinstance(obj, (int, float, bool)) or obj is None:
-                # 数字、布尔值和None直接返回
-                return obj
-            else:
-                # 其他类型（如自定义对象）尝试转为字符串处理
-                try:
-                    return clean_surrogates(str(obj))
-                except Exception:
-                    # 如果转换失败，返回原对象或空字符串（根据需求选择）
-                    return obj
-
         # 转换数据为DataFrame
         if isinstance(data, list):
             if len(data) > 0 and isinstance(data[0], dict):
                 # 清洗列表中的每个字典
-                cleaned_data = [clean_surrogates(item) for item in data]
+                cleaned_data = [_clean_surrogates(item) for item in data]
                 dataframe = pd.DataFrame(cleaned_data)
             else:
                 raise ValueError(f"Unsupported data type: {type(data[0])}")
         elif isinstance(data, pd.DataFrame):
             # 对DataFrame的每个元素进行清洗
-            dataframe = data.map(clean_surrogates)
+            dataframe = data.map(_clean_surrogates)
         else:
             raise ValueError(f"Unsupported data type: {type(data)}")
 
@@ -1075,40 +1056,17 @@ class BatchedFileStorage(FileStorage):
         Write data to current file managed by storage.
         data: Any, the data to write, it should be a dataframe, List[dict], etc.
         """
-        def clean_surrogates(obj):
-            """递归清理数据中的无效Unicode代理对字符"""
-            if isinstance(obj, str):
-                # 替换无效的Unicode代理对字符（如\udc00）
-                return obj.encode('utf-8', 'replace').decode('utf-8')
-            elif isinstance(obj, dict):
-                return {k: clean_surrogates(v) for k, v in obj.items()}
-            elif isinstance(obj, (list, tuple, np.ndarray)):
-                # Parquet/HF list columns arrive as numpy arrays; keep them lists.
-                return [clean_surrogates(item) for item in obj]
-            elif isinstance(obj, np.generic):
-                return obj.item()
-            elif isinstance(obj, (int, float, bool)) or obj is None:
-                # 数字、布尔值和None直接返回
-                return obj
-            else:
-                # 其他类型（如自定义对象）尝试转为字符串处理
-                try:
-                    return clean_surrogates(str(obj))
-                except Exception:
-                    # 如果转换失败，返回原对象或空字符串（根据需求选择）
-                    return obj
-
         # 转换数据为DataFrame
         if isinstance(data, list):
             if len(data) > 0 and isinstance(data[0], dict):
                 # 清洗列表中的每个字典
-                cleaned_data = [clean_surrogates(item) for item in data]
+                cleaned_data = [_clean_surrogates(item) for item in data]
                 dataframe = pd.DataFrame(cleaned_data)
             else:
                 raise ValueError(f"Unsupported data type: {type(data[0])}")
         elif isinstance(data, pd.DataFrame):
             # 对DataFrame的每个元素进行清洗
-            dataframe = data.map(clean_surrogates)
+            dataframe = data.map(_clean_surrogates)
         else:
             raise ValueError(f"Unsupported data type: {type(data)}")
 

@@ -7,6 +7,7 @@ lists, not turn them into their ``str()`` form (for example ``"['x' 'y']"``).
 
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -42,25 +43,33 @@ def _parquet_source(tmp_path):
     return source
 
 
-def _read_jsonl(path):
+def _jsonl_storage(storage_cls, source):
+    kwargs = {"save_on_exit": False} if storage_cls is LazyFileStorage else {}
+    return storage_cls(
+        str(source), cache_path=str(source.parent / "cache"), cache_type="jsonl", **kwargs
+    ).step()
+
+
+def _write_and_read_jsonl(storage, frame):
+    path = storage.write(frame)
+    if isinstance(storage, LazyFileStorage):
+        storage.flush_all()
     with open(path, encoding="utf-8") as stream:
         return [json.loads(line) for line in stream if line.strip()]
 
 
 @pytest.mark.parametrize("storage_cls", [FileStorage, LazyFileStorage, BatchedFileStorage])
 def test_write_keeps_list_cells_read_from_parquet(tmp_path, storage_cls):
-    source = _parquet_source(tmp_path)
-    kwargs = {"save_on_exit": False} if storage_cls is LazyFileStorage else {}
-    storage = storage_cls(
-        str(source), cache_path=str(tmp_path / "cache"), cache_type="jsonl", **kwargs
-    ).step()
+    storage = _jsonl_storage(storage_cls, _parquet_source(tmp_path))
+    assert _write_and_read_jsonl(storage, storage.read("dataframe")) == ROWS
 
-    frame = storage.read("dataframe")
-    path = storage.write(frame)
-    if storage_cls is LazyFileStorage:
-        storage.flush_all()
 
-    assert _read_jsonl(path) == ROWS
+@pytest.mark.parametrize("storage_cls", [FileStorage, LazyFileStorage, BatchedFileStorage])
+def test_write_keeps_zero_dimensional_arrays_as_scalars(tmp_path, storage_cls):
+    storage = _jsonl_storage(storage_cls, tmp_path / "source.jsonl")
+    frame = pd.DataFrame({"count": [np.array(42)], "nested": [{"flag": np.array(True)}]})
+
+    assert _write_and_read_jsonl(storage, frame) == [{"count": 42, "nested": {"flag": True}}]
 
 
 def test_parquet_cache_keeps_list_cells_across_steps(tmp_path):
