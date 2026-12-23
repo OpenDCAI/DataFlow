@@ -249,6 +249,13 @@ serving = PerspectiveAPIServing(api_url="http://localhost:8080/v1alpha1/comments
 text_filter = PerspectiveFilter(serving=serving, max_score=0.5)
 ```
 
+For a rate-limited endpoint, pass e.g. `requests_per_second=2` to
+`PerspectiveAPIServing` to space request starts at least 0.5 seconds apart
+across all workers of that instance. By default only concurrency is limited
+(`max_workers=10`). HTTP 429 triggers up to two retries with a shared cooldown
+of 1 then 2 seconds. A longer `Retry-After` takes precedence. If it exceeds
+30 seconds, the request fails without retrying.
+
 Use a trusted endpoint. Each request sends the text in the JSON body and the
 optional API key in the `key` query parameter. The adapter uses the first span
 score when available and otherwise reads the summary score. Recalibrate thresholds
