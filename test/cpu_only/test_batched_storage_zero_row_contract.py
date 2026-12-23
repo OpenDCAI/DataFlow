@@ -1,10 +1,13 @@
+import json
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from dataflow.operators.reasoning.generate.reasoning_pretrain_format_convert_generator import (
     ReasoningPretrainFormatConvertGenerator,
 )
-from dataflow.utils.storage import BatchedFileStorage
+from dataflow.utils.storage import BatchedFileStorage, StreamBatchedFileStorage
 
 
 def _zero_row_source(tmp_path):
@@ -131,6 +134,23 @@ def test_csv_non_empty_first_batch_keeps_existing_append_behavior(tmp_path):
     dataframe = _read_next_dataframe(storage)
     assert dataframe.columns.tolist() == ["value", "rank"]
     assert dataframe.to_dict("records") == expected
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("storage_cls", [BatchedFileStorage, StreamBatchedFileStorage])
+def test_empty_jsonl_batches_write_no_blank_lines(tmp_path, storage_cls):
+    storage = storage_cls(
+        first_entry_file_name=str(_source_with_one_row(tmp_path)),
+        cache_path=str(tmp_path / "cache"),
+        cache_type="jsonl",
+    ).step()
+    path = Path(storage.write([{"value": "stale"}]))
+    storage.write([])
+    assert path.read_bytes() == b""
+
+    rows = [{"value": "alpha"}, {"value": "beta"}]
+    _write_batches(storage, [[], rows[:1], pd.DataFrame(columns=["value"]), rows[1:], []])
+    assert [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] == rows
 
 
 @pytest.mark.cpu

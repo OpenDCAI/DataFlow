@@ -1129,7 +1129,9 @@ class BatchedFileStorage(FileStorage):
         if self.cache_type == "jsonl":
             open_mode = 'w' if self.batch_step == 0 else 'a'
             with open(file_path, open_mode, encoding='utf-8') as f:
-                dataframe.to_json(f, orient="records", lines=True, force_ascii=False)
+                # pandas emits a blank line for zero rows. Batch 0 must still truncate the file.
+                if len(dataframe):
+                    dataframe.to_json(f, orient="records", lines=True, force_ascii=False)
         elif self.cache_type == "csv":
             if dataframe.empty and len(dataframe.columns) == 0:
                 if self.batch_step == 0:
