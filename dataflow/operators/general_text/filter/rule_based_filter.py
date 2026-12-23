@@ -919,14 +919,12 @@ class StopWordFilter(OperatorABC):
         # 设置 NLTK 数据路径（如果环境变量中有的话）
         if 'NLTK_DATA' in os.environ:
             nltk.data.path.insert(0, os.environ['NLTK_DATA'])
-        else:
-            nltk.data.path.append('./dataflow/operators/filter/GeneralText/nltkdata/')
         
         # 尝试查找数据，如果不存在则下载
         try:
             nltk.data.find('corpora/stopwords')
         except LookupError:
-            nltk.download('stopwords', download_dir='./dataflow/operators/filter/GeneralText/nltkdata/')
+            nltk.download('stopwords')
         
         # 加载停用词
         self.stw = set(stopwords.words('english'))
