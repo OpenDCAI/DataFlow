@@ -581,7 +581,7 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     # 统计落盘
     # -----------------------------
     def _save_stats(self, bench_name_or_prefix: str, stats: Dict[str, Any]) -> None:
-        os.makedirs(os.path.dirname(self.eval_result_path), exist_ok=True)
+        os.makedirs(os.path.dirname(self.eval_result_path) or ".", exist_ok=True)
         df = pd.DataFrame([stats])
         df.to_json(self.eval_result_path, orient="records", force_ascii=False, indent=2)
         self.logger.success(f"Statistics saved to {self.eval_result_path}")
