@@ -68,16 +68,16 @@ class AgenticRAGQAF1SampleEvaluator(OperatorABC):
         return white_space_fix(remove_articles(remove_punc(lower(s))))
 
     def compute_f1(self, prediction: str, ground_truths) -> float:
-        if prediction is None or ground_truths is None:
+        if pd.isna(prediction):
             return 0.0
 
-        if isinstance(ground_truths, str):
+        if pd.api.types.is_scalar(ground_truths):
             ground_truths = [ground_truths]
 
         max_f1 = 0.0
 
         for ground_truth in ground_truths:
-            if ground_truth is None:
+            if pd.isna(ground_truth):
                 continue
 
             normalized_prediction = self.normalize_answer(prediction)
