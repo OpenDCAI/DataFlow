@@ -1,15 +1,41 @@
 import re
+from collections import defaultdict
+from typing import Collection, Pattern
+
 from tqdm import tqdm
+
 from dataflow import get_logger
 from dataflow.core import OperatorABC
 from dataflow.utils.storage import DataFlowStorage
 from dataflow.utils.registry import OPERATOR_REGISTRY
 
+
+def _compile_emoticons(emoticons: Collection[str]) -> Pattern[str]:
+    # Check the right boundary after a run of word-like faces, e.g. XDQQ or :DXD.
+    word_faces = [face for face in emoticons if re.fullmatch(r"\w+", face)]
+    right = rf"(?:{'|'.join(word_faces)})*(?!\w)"
+
+    by_initial = defaultdict(list)
+    for face in sorted(emoticons, key=len, reverse=True):
+        tail = re.escape(face[1:])
+        if re.match(r"\w", face[-1]):
+            tail += right
+        by_initial[face[0]].append(tail)
+
+    branches = []
+    for initial, tails in by_initial.items():
+        # A literal first lets re skip non-candidates. Look past it to check the left edge.
+        left = r"(?<!\w.)" if re.match(r"\w", initial) else ""
+        branches.append(f"{re.escape(initial)}{left}(?:{'|'.join(tails)})")
+
+    # Only the surrounding text uses ASCII boundaries, so Chinese can touch a face.
+    return re.compile("|".join(branches), re.ASCII)
+
+
 @OPERATOR_REGISTRY.register()
 class RemoveEmoticonsRefiner(OperatorABC):
     def __init__(self):
         self.logger = get_logger()
-        self.emoticons = EMOTICONS_EMO.keys()
         self.logger.info(f"Initializing {self.__class__.__name__}...")
     
     @staticmethod
@@ -45,29 +71,15 @@ class RemoveEmoticonsRefiner(OperatorABC):
         self.input_key = input_key
         dataframe = storage.read("dataframe")
         self.logger.info(f"Running {self.__class__.__name__} with input_key = {self.input_key}...")
-        numbers = 0
         refined_data = []
-        for item in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
-            modified = False
-            original_text = item
-            no_emoticon_text = original_text
-
-            for emoticon in self.emoticons:
-                if emoticon in no_emoticon_text:
-                    no_emoticon_text = no_emoticon_text.replace(emoticon, '')
-
-            if original_text != no_emoticon_text:
-                item = no_emoticon_text
-                modified = True  
-                self.logger.debug(f"Modified text for key '{self.input_key}': Original: {original_text[:30]}... -> Refined: {no_emoticon_text[:30]}...")
-
-            refined_data.append(item)
-            if modified:
-                numbers += 1
-                self.logger.debug(f"Item modified, total modified so far: {numbers}")
+        for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
+            refined = _EMOTICON_PATTERN.sub("", text)
+            if refined != text:
+                self.logger.debug(f"Modified text for key '{self.input_key}': {text[:30]}... -> {refined[:30]}...")
+            refined_data.append(refined)
 
         dataframe[self.input_key] = refined_data
-        output_file = storage.write(dataframe)
+        storage.write(dataframe)
         return [self.input_key]
         
 """
@@ -302,6 +314,8 @@ EMOTICONS_EMO = {
     u"(‘A`)":"Snubbed or Deflated"
 
 }
+
+_EMOTICON_PATTERN = _compile_emoticons(EMOTICONS_EMO)
 
 EMOJI_UNICODE = {
     u':1st_place_medal:': u'\U0001F947',

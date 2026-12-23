@@ -2,9 +2,6 @@ import copy
 import sys, math, re
 from collections import defaultdict
 
-import six
-from six.moves import xrange as range
-
 
 def precook(s, n=4, out=False):
 
@@ -22,7 +19,7 @@ def cook_refs(refs, eff=None, n=4):
     for ref in refs:
         rl, counts = precook(ref, n)
         reflen.append(rl)
-        for (ngram,count) in six.iteritems(counts):
+        for ngram, count in counts.items():
             maxcounts[ngram] = max(maxcounts.get(ngram,0), count)
 
 
@@ -51,7 +48,7 @@ def cook_test(test, reflen_refmaxcounts, eff=None, n=4):
     result["guess"] = [max(0,testlen-k+1) for k in range(1,n+1)]
 
     result['correct'] = [0]*n
-    for (ngram, count) in six.iteritems(counts):
+    for ngram, count in counts.items():
         result["correct"][len(ngram)-1] += min(refmaxcounts.get(ngram,0), count)
 
     return result
