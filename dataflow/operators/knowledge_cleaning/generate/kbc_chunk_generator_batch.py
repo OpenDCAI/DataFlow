@@ -1,4 +1,5 @@
 import os
+import re
 import json
 from typing import Dict, List, Optional
 from chonkie import (
@@ -156,12 +157,12 @@ class KBCChunkGeneratorBatch(OperatorABC):
                     x = (total_tokens + max_tokens - 1) // max_tokens
 
                     # 按词数等分文本（近似分割）
-                    words = text.split()  # 按空格分词
+                    words = re.split(r'(?<=\s)(?=\S)', text.strip())  # 按空白分词，保留词间原有的换行和空格
                     words_per_chunk = (len(words) + x - 1) // x  # 每份的词数
 
                     chunks = []
                     for j in range(0, len(words), words_per_chunk):
-                        chunk_text = ' '.join(words[j:j+words_per_chunk])
+                        chunk_text = ''.join(words[j:j+words_per_chunk])
                         chunks.extend(self.chunker(chunk_text))
                 json_chunks = [{
                     "raw_chunk": chunk.text,
