@@ -174,7 +174,10 @@ class Bleu(object):
         bleu_list = [[] for _ in range(n)]
 
         if self._score is not None:
-            return self._score
+            cached_option, scores = self._score
+            # Length accessors without an option refer to the last score.
+            if option is None or option == cached_option:
+                return scores
 
         if option is None:
             option = "average" if len(self.crefs) == 1 else "closest"
@@ -231,5 +234,6 @@ class Bleu(object):
             print(totalcomps)
             print("ratio:", ratio)
 
-        self._score = bleus
-        return self._score, bleu_list
+        scores = (bleus, bleu_list)
+        self._score = (option, scores)
+        return scores

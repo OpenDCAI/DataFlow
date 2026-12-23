@@ -1276,7 +1276,9 @@ class StreamBatchedFileStorage(BatchedFileStorage):
         try:
             for chunk in reader:
                 if len(chunk):
-                    yield chunk
+                    # pandas chunk readers keep the file's row numbers as the
+                    # index; start every batch at 0 like the other batch paths.
+                    yield chunk.reset_index(drop=True)
         finally:
             close = getattr(reader, "close", None)
             if close is not None:
