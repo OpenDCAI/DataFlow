@@ -37,3 +37,18 @@ def test_reference_remover_refiner_writes_refined_text():
         "Water boils at 100 C.",
         "No references here.",
     ]
+
+
+@pytest.mark.cpu
+def test_text_after_a_self_closing_ref_is_kept():
+    storage = MemoryStorage(pd.DataFrame({"text": [
+        'Paris is big.<ref name="a" /> It is old.<ref>Smith</ref> It is nice.',
+        'Paris is big.<ref name="a"/> It is old.',
+    ]}))
+
+    ReferenceRemoverRefiner().run(storage, input_key="text")
+
+    assert storage.result["text"].tolist() == [
+        "Paris is big. It is old. It is nice.",
+        "Paris is big. It is old.",
+    ]
