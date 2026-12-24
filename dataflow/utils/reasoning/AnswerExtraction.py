@@ -3,7 +3,28 @@ from tqdm import tqdm
 import logging
 import re
 from word2number import w2n
+from math_verify import parse
 from dataflow.utils.utils import get_logger
+
+_MATH_DELIMITERS = ("$", "\\boxed", "\\(", "\\[")
+
+
+def parse_math_answer(value):
+    """
+    Parses an answer with math_verify.
+
+    math_verify only reads LaTeX inside math delimiters. Bare LaTeX such as
+    ``\\sqrt{2}`` either fails to parse or is cut down to a leading number
+    (``2\\sqrt{3}`` -> ``2``), so undelimited answers are wrapped in ``$...$``
+    first. Plain parsing remains the fallback.
+    """
+    text = str(value)
+    if not any(delimiter in text for delimiter in _MATH_DELIMITERS):
+        parsed = parse(f"${text}$")
+        if parsed:
+            return parsed
+    return parse(text)
+
 
 class StringProcessor:
     """

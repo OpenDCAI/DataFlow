@@ -20,7 +20,7 @@ from dataflow.prompts.model_evaluation.general import AnswerJudgePrompt
 from dataflow.core import LLMServingABC
 from dataflow.utils.registry import OPERATOR_REGISTRY
 from dataflow.utils.storage import DataFlowStorage
-from dataflow.utils.reasoning.AnswerExtraction import StringCleaner, UnitTextManager, AnswerExtractor
+from dataflow.utils.reasoning.AnswerExtraction import StringCleaner, UnitTextManager, AnswerExtractor, parse_math_answer
 
 
 @prompt_restrict(
@@ -190,7 +190,7 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     # -----------------------------
     def _try_math_verify_compare(self, answer: Any, ground_truth: Any) -> Optional[bool]:
         try:
-            return verify(parse(str(ground_truth)), parse(str(answer)))
+            return verify(parse_math_answer(ground_truth), parse_math_answer(answer))
         except Exception:
             try:
                 return verify(parse(ground_truth), parse(answer))

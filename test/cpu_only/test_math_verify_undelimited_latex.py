@@ -1,0 +1,72 @@
+import pandas as pd
+import pytest
+
+from dataflow.operators.core_text.eval.bench_dataset_evaluator import BenchDatasetEvaluator
+from dataflow.operators.core_text.eval.bench_dataset_evaluator_question import BenchDatasetEvaluatorQuestion
+from dataflow.operators.core_text.eval.unified_bench_dataset_evaluator import UnifiedBenchDatasetEvaluator
+from dataflow.operators.reasoning.filter.reasoning_answer_groundtruth_filter import ReasoningAnswerGroundTruthFilter
+from dataflow.utils.storage import DataFlowStorage
+
+
+class SpyStorage(DataFlowStorage):
+    def __init__(self, dataframe: pd.DataFrame):
+        self.dataframe = dataframe.copy()
+        self.result = None
+
+    def get_keys_from_dataframe(self) -> list[str]:
+        return self.dataframe.columns.tolist()
+
+    def read(self, output_type="dataframe"):
+        return self.dataframe.copy()
+
+    def write(self, data):
+        self.result = data.copy()
+        return "memory://math-verify"
+
+
+# (extracted answer, ground truth, expected match)
+CASES = [
+    ("\\sqrt{2}", "\\sqrt{2}", True),
+    ("\\frac{\\pi}{2}", "\\frac{\\pi}{2}", True),
+    ("\\frac{\\sqrt{3}}{2}", "\\frac{\\sqrt{3}}{2}", True),
+    ("\\infty", "\\infty", True),
+    ("[0,1)", "[0,1)", True),
+    ("x^2+1", "x^2+1", True),
+    ("0.5", "\\frac{1}{2}", True),
+    ("1000", "1,000", True),
+    ("42", "42", True),
+    ("2\\sqrt{5}", "2\\sqrt{3}", False),
+    ("3\\pi", "3", False),
+    ("7", "8", False),
+]
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("answer, ground_truth, expected", CASES)
+def test_math_verify_compare_reads_undelimited_latex(answer, ground_truth, expected):
+    compares = [
+        object.__new__(ReasoningAnswerGroundTruthFilter).math_verify_compare,
+        object.__new__(BenchDatasetEvaluator).math_verify_compare,
+        object.__new__(BenchDatasetEvaluatorQuestion).math_verify_compare,
+        object.__new__(UnifiedBenchDatasetEvaluator)._math_verify_compare,
+    ]
+    for compare in compares:
+        assert bool(compare(answer, ground_truth)) is expected, compare
+
+
+@pytest.mark.cpu
+def test_ground_truth_filter_keeps_correct_latex_answers_and_drops_wrong_ones():
+    storage = SpyStorage(
+        pd.DataFrame(
+            [
+                {"generated_cot": "So the answer is \\boxed{\\frac{\\pi}{2}}.", "golden_answer": "\\frac{\\pi}{2}"},
+                {"generated_cot": "So the answer is \\boxed{\\sqrt{2}}.", "golden_answer": "\\sqrt{2}"},
+                {"generated_cot": "So the answer is \\boxed{2\\sqrt{5}}.", "golden_answer": "2\\sqrt{3}"},
+                {"generated_cot": "So the answer is \\boxed{3\\pi}.", "golden_answer": "3"},
+            ]
+        )
+    )
+
+    ReasoningAnswerGroundTruthFilter().run(storage)
+
+    assert storage.result["golden_answer"].tolist() == ["\\frac{\\pi}{2}", "\\sqrt{2}"]
