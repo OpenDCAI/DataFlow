@@ -508,7 +508,7 @@ class MultiTurnConversationGenerator(OperatorABC):
                 if isinstance(text, str):
                     final_match = re.search(final_answer_pattern, text, re.DOTALL)
                 else:
-                    self.logger.warning("Warning: 'text' is not a string:", text)
+                    self.logger.warning("Warning: 'text' is not a string: %s", text)
                     final_match = None
                     valid_label[idx] = 1
                     continue

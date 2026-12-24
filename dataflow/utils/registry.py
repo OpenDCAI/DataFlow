@@ -1,17 +1,14 @@
+import ast
 import importlib
-import importlib.util
-import sys
-import types
-import os
 import pkgutil
-from dataflow.logger import get_logger
+import types
 from pathlib import Path
 
 from rich.console import Console
 from rich.table import Table
 
-import ast
-from pathlib import Path
+from dataflow.logger import get_logger
+
 
 def generate_import_structure_from_type_checking(source_file: str, base_path: str) -> dict:
     source = Path(source_file).read_text(encoding="utf-8")
@@ -65,19 +62,20 @@ class Registry():
         """
         self._name = name
         self._obj_map = {}
-        self._base_folder = Path(__file__).resolve().parents[1]
-        self._sub_modules = sorted(os.listdir(self._base_folder / name))
-        if "__init__.py" in self._sub_modules:
-            self._sub_modules.remove("__init__.py")
-        if "__pycache__" in self._sub_modules:
-            self._sub_modules.remove("__pycache__")
-        if len(self._sub_modules) > 0:
-            self.loader_map = dict(zip(self._sub_modules, [None] * len(self._sub_modules)))
-        
+        folder = Path(__file__).resolve().parents[1] / name
+        # Include namespace packages (no __init__.py) alongside plain modules.
+        modules = (
+            path.stem
+            for path in folder.iterdir()
+            if path.name not in {"__init__.py", "__pycache__"}
+            and (path.suffix == ".py" or path.is_dir())
+        )
+        self.loader_map = dict.fromkeys(sorted(modules))
+
     def _init_loaders(self):
-        for module_name in self.loader_map.keys():
-            module_path = f"dataflow.{self._name}.{module_name}"
-            self.loader_map[module_name] = importlib.import_module(module_path)
+        for name, loader in self.loader_map.items():
+            if loader is None:
+                self.loader_map[name] = importlib.import_module(f"dataflow.{self._name}.{name}")
 
     def _do_register(self, name, obj):
         if name not in self._obj_map:
@@ -106,8 +104,7 @@ class Registry():
         ret = self._obj_map.get(name)
         logger = get_logger()
         if ret is None:
-            if None in self.loader_map.values():
-                self._init_loaders()
+            self._init_loaders()
             for module_lib in self.loader_map.values():
                 # module_path = "dataflow.operators." + x
                 try:
@@ -230,24 +227,15 @@ class Registry():
         return capture.get()
 
     def _get_all(self):
-        for module_name, loader in self.loader_map.items():
-            if loader is None:
-                import_name = Path(module_name).stem if module_name.endswith(".py") else module_name
-                module_path = f"dataflow.{self._name}.{import_name}"
-                loader = importlib.import_module(module_path)
-                self.loader_map[module_name] = loader
-
+        self._init_loaders()
+        for loader in self.loader_map.values():
             import_all = getattr(loader, "_import_all", None)
             if callable(import_all):
                 import_all()
             elif hasattr(loader, "__path__"):
-                # Import in a stable order so duplicate names resolve the same
-                # way on every platform; import errors propagate (fail fast).
-                for module_info in sorted(
-                    pkgutil.walk_packages(loader.__path__, prefix=f"{loader.__name__}."),
-                    key=lambda info: info.name,
-                ):
-                    importlib.import_module(module_info.name)
+                modules = pkgutil.walk_packages(loader.__path__, prefix=f"{loader.__name__}.")
+                for name in sorted(info.name for info in modules):
+                    importlib.import_module(name)
 
     def get_obj_map(self):
         """
@@ -286,7 +274,7 @@ class LazyLoader(types.ModuleType):
         self._import_structure = import_structure
         self._loaded_classes = {}
         self._base_folder = Path(__file__).resolve().parents[2]
-        self.__path__ = [path]
+        self.__path__ = [str(self._base_folder / path)]
         self.__all__ = list(import_structure.keys())
         
     def _import_all(self):
@@ -294,65 +282,10 @@ class LazyLoader(types.ModuleType):
             self.__getattr__(cls_name)
 
     def _load_class_from_file(self, file_path, class_name):
-        """
-        从指定文件中加载类。
-
-        :param file_path: 脚本文件的路径
-        :param class_name: 类的名字
-        :return: 类对象
-        """
-        p = Path(file_path)
-        if p.is_absolute():
-            abs_file_path = str(p)
-        else:
-            abs_file_path = str(Path(self._base_folder) / p)
-        if not os.path.exists(abs_file_path):
-            raise FileNotFoundError(abs_file_path)
-        rel_path = Path(abs_file_path).relative_to(self._base_folder)
-        # 去掉后缀得到 ('dataflow', 'operators', 'generate', ... , 'question_generator')
-        rel_parts = rel_path.with_suffix('').parts
-        prefix_parts = tuple(self.__name__.split('.'))
-        if rel_parts[:len(prefix_parts)] == prefix_parts:
-            rel_parts = rel_parts[len(prefix_parts):]
-        mod_name = '.'.join((*prefix_parts, *rel_parts))
-        logger = get_logger()
-        # 动态加载模块
-
-        try:
-            parts = mod_name.split(".")
-            for i in range(1, len(parts)):
-                parent = ".".join(parts[:i])
-                if parent not in sys.modules:
-                    dummy_mod = importlib.util.module_from_spec(
-                        importlib.util.spec_from_loader(parent, loader=None)
-                    )
-                    dummy_mod.__path__ = [os.path.dirname(abs_file_path)]
-                    sys.modules[parent] = dummy_mod
-
-            spec = importlib.util.spec_from_file_location(mod_name, abs_file_path)
-            logger.debug(f"LazyLoader {self.__path__} successfully imported spec {spec.__str__()}")
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = module
-            logger.debug(f"LazyLoader {self.__path__} successfully imported module {module.__str__()} from spec {spec.__str__()}")
-            logger.debug(f"Module name: {module.__name__}")
-            logger.debug(f"Module file: {module.__file__}")
-            logger.debug(f"Module package: {module.__package__}")
-            spec.loader.exec_module(module)
-
-        except Exception as e:
-            import traceback
-            logger.exception("Import failed for %s from %s", mod_name, abs_file_path)
-            # 可选：再打印一份，CI 日志更清楚
-            print("=== Lazy import traceback ===")
-            print("Module:", mod_name)
-            print("File:", abs_file_path)
-            print("".join(traceback.format_exception(e)))
-            raise
-
-
-        # 提取类
-        if not hasattr(module, class_name):
-            raise AttributeError(f"Class {class_name} not found in {abs_file_path}")
+        """按包内相对模块名导入，让 Python 管理模块缓存和失败清理。"""
+        relative_path = (self._base_folder / file_path).relative_to(self.__path__[0])
+        module_name = ".".join(relative_path.with_suffix("").parts)
+        module = importlib.import_module(f".{module_name}", self.__name__)
         return getattr(module, class_name)
 
     def __getattr__(self, item):

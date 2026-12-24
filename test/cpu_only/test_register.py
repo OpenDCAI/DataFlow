@@ -267,9 +267,9 @@ def test_all_operator_registry():
     print("✅ All checks passed: __init__/prompt_template rules and run() parameter conventions.")
 
 
-    # ======= prompt registry test ==============
-    print("\nPrompt Registry:")
-    # PROMPT_REGISTRY._get_all() # will cause bug and ERROR
+@pytest.mark.cpu
+def test_all_prompt_registry():
+    PROMPT_REGISTRY._get_all()
     print(PROMPT_REGISTRY)
     prompt_type_dict = PROMPT_REGISTRY.get_type_of_objects()
     print("\nPrompt Type Hierarchy Statistics:")

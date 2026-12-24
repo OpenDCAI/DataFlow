@@ -9,16 +9,22 @@ pytestmark = pytest.mark.cpu
 
 
 def _run_fresh_python(script: str):
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script)],
         capture_output=True,
         text=True,
         check=False,
     )
 
+    assert result.returncode == 0, (
+        "fresh-process PROMPT_REGISTRY check failed\n"
+        f"stdout:\n{result.stdout}\n"
+        f"stderr:\n{result.stderr}"
+    )
+
 
 def test_prompt_registry_full_enumeration_uses_real_prompt_tree():
-    result = _run_fresh_python(
+    _run_fresh_python(
         """
         from dataflow.core.prompt import PromptABC
         from dataflow.utils.registry import PROMPT_REGISTRY
@@ -56,8 +62,22 @@ def test_prompt_registry_full_enumeration_uses_real_prompt_tree():
         """
     )
 
-    assert result.returncode == 0, (
-        "fresh-process PROMPT_REGISTRY enumeration failed\n"
-        f"stdout:\n{result.stdout}\n"
-        f"stderr:\n{result.stderr}"
+
+def test_prompt_lookup_before_enumeration_preserves_custom_registration():
+    _run_fresh_python(
+        """
+        from dataflow.utils.registry import PROMPT_REGISTRY
+
+        @PROMPT_REGISTRY.register()
+        class ExtractSmilesFromTextPrompt:
+            pass
+
+        assert "FormatStrPrompt" not in PROMPT_REGISTRY
+        prompt = PROMPT_REGISTRY.get("FormatStrPrompt")
+        assert prompt.__module__ == "dataflow.prompts.core_text"
+
+        PROMPT_REGISTRY._get_all()
+        assert PROMPT_REGISTRY.get("FormatStrPrompt") is prompt
+        assert PROMPT_REGISTRY.get("ExtractSmilesFromTextPrompt") is ExtractSmilesFromTextPrompt
+        """
     )
