@@ -136,10 +136,14 @@ class ReasoningPseudoAnswerGenerator(OperatorABC):
         dataframe[self.output_key_answer] = dataframe.get(self.output_key_answer, None) 
         dataframe[self.output_key_solutions] = dataframe.get(self.output_key_solutions, None) 
         dataframe[self.output_key_correct_solution_example] = dataframe.get(self.output_key_correct_solution_example, None) 
+        dataframe[self.output_key_answer_value] = dataframe.get(self.output_key_answer_value, None)
         for key, value in answer_dict.items():
-            count = Counter(value)
-            final_answer = count.most_common(1)[0][0]
             dataframe.at[int(key),self.output_key_answer] = value
+            # Responses without an extractable answer must not win the vote.
+            count = Counter(answer for answer in value if str(answer).strip() != "")
+            if not count:
+                continue
+            final_answer = count.most_common(1)[0][0]
             dataframe.at[int(key),self.output_key_solutions] = final_answer
             correct_contents = [content for ans, content in solution_dict[key] if ans == final_answer]
             dataframe.at[int(key), self.output_key_solutions] = correct_contents
