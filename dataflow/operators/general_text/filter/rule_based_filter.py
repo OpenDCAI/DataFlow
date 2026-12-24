@@ -809,8 +809,8 @@ class WatermarkFilter(OperatorABC):
         
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
             if isinstance(text, str) and text:
-                matches = re.search('|'.join(self.watermarks), text)
-                valid_checks.append(matches is None)
+                has_watermark = any(watermark in text for watermark in self.watermarks)
+                valid_checks.append(not has_watermark)
             else:
                 valid_checks.append(False)
 
