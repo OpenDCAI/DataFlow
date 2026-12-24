@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from typing import Optional, Tuple
@@ -133,13 +135,8 @@ def _download_with_progress(url: str, dst: Path) -> None:
             dst.unlink(missing_ok=True)
         raise RuntimeError(f"Download failed: {e}, please mannually fetch it from {url}") from e
 
-def _run_in_dir(workdir: Path, cmd: str) -> int:
-    old = Path.cwd()
-    try:
-        os.chdir(workdir)
-        return os.system(cmd)
-    finally:
-        os.chdir(old)
+def _run_in_dir(workdir: Path | str, cmd: list[str]) -> int:
+    return subprocess.run(cmd, cwd=workdir, shell=False, check=False).returncode
 def _resolve_backend_dir(webui_path: Path) -> Path:
     """
     webui_path 可以是：
@@ -310,7 +307,7 @@ def cli_webui(
     # 统一：安装依赖 + 运行（保留 host/port）
     _echo(f"Backend directory: {backend}", "green")
     _echo("Installing backend requirements into current Python environment...", "cyan")
-    _rc = _run_in_dir(backend, "python -m pip install -r requirements.txt")
+    _rc = _run_in_dir(backend, [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
     if _rc != 0:
         raise RuntimeError("pip install failed (see logs above).")
 
@@ -318,7 +315,11 @@ def cli_webui(
     _wait_open_browser_async(host, port, path="", timeout_s=60)
     _rc = _run_in_dir(
         backend,
-        f"python -m uvicorn app.main:app --reload --reload-dir app --host {host} --port {port}",
+        [
+            sys.executable, "-m", "uvicorn", "app.main:app",
+            "--reload", "--reload-dir", "app",
+            "--host", str(host), "--port", str(port),
+        ],
     )
     if _rc != 0:
         raise RuntimeError("uvicorn exited with error (see logs above).")

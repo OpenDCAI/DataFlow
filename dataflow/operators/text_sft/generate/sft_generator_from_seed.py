@@ -1,5 +1,4 @@
 from dataflow.prompts.general_text import SFTGeneratorSeedPrompt
-import re
 import json
 import pandas as pd
 from dataflow.utils.registry import OPERATOR_REGISTRY
@@ -17,15 +16,20 @@ from dataflow.core.prompt import prompt_restrict
 
 def extract_json_object(model_output):
     """提取第一个包含 instruction 和 output 字段的 JSON 对象"""
-    json_pattern = r'\{[^}]*\}'
-    matches = re.findall(json_pattern, model_output)
-    for match in matches:
+    if not isinstance(model_output, str):
+        return None
+    # Decode from every "{" so that braces inside string values (code,
+    # LaTeX, nested objects) do not cut the object short.
+    decoder = json.JSONDecoder()
+    start = model_output.find('{')
+    while start != -1:
         try:
-            obj = json.loads(match)
-            if 'instruction' in obj and 'output' in obj:
-                return obj
+            obj, _ = decoder.raw_decode(model_output, start)
         except json.JSONDecodeError:
-            continue
+            obj = None
+        if isinstance(obj, dict) and 'instruction' in obj and 'output' in obj:
+            return obj
+        start = model_output.find('{', start + 1)
     return None
 
 @OPERATOR_REGISTRY.register()

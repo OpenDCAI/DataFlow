@@ -91,3 +91,21 @@ def test_longest_reference_length_is_used_for_multiple_references():
     scorer.compute_score(option="longest")
 
     assert scorer.reflen() == 4
+
+
+@pytest.mark.cpu
+def test_bleu_repeated_score_includes_sentence_scores():
+    scorer = Bleu(test="a b c d", refs=["a b c d"])
+    corpus, sentences = scorer.compute_score()
+    assert scorer.compute_score() == (corpus, sentences)
+
+
+@pytest.mark.cpu
+def test_bleu_recomputes_when_reference_length_option_changes():
+    refs = ["a b", "a b c d"]
+    scorer = Bleu(test="a b", refs=refs, n=1)
+    shortest = scorer.compute_score(option="shortest")
+    longest = scorer.compute_score(option="longest")
+    assert longest == Bleu(test="a b", refs=refs, n=1).compute_score(option="longest")
+    assert longest[0][0] < shortest[0][0]
+    assert scorer.reflen() == 4
