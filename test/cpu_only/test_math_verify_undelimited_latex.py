@@ -5,6 +5,7 @@ from dataflow.operators.core_text.eval.bench_dataset_evaluator import BenchDatas
 from dataflow.operators.core_text.eval.bench_dataset_evaluator_question import BenchDatasetEvaluatorQuestion
 from dataflow.operators.core_text.eval.unified_bench_dataset_evaluator import UnifiedBenchDatasetEvaluator
 from dataflow.operators.reasoning.filter.reasoning_answer_groundtruth_filter import ReasoningAnswerGroundTruthFilter
+from dataflow.prompts.model_evaluation.general import AnswerJudgePrompt
 from dataflow.utils.storage import DataFlowStorage
 
 
@@ -18,6 +19,8 @@ class SpyStorage(DataFlowStorage):
 
     def read(self, output_type="dataframe"):
         return self.dataframe.copy()
+
+    file_name_prefix = "math-verify"
 
     def write(self, data):
         self.result = data.copy()
@@ -70,3 +73,51 @@ def test_ground_truth_filter_keeps_correct_latex_answers_and_drops_wrong_ones():
     ReasoningAnswerGroundTruthFilter().run(storage)
 
     assert storage.result["golden_answer"].tolist() == ["\\frac{\\pi}{2}", "\\sqrt{2}"]
+
+
+# (prediction, ground truth, expected score)
+UNIFIED_QA_CASES = [
+    # Math-Verify parses both and rejects; the substring hit on "3" must not win.
+    ("\\boxed{3\\pi}", "3", 0.0),
+    ("The answer is \\boxed{6}, not 5.", "5", 0.0),
+    # Parseable and correct.
+    ("So the answer is \\boxed{\\frac{1}{2}}.", "0.5", 1.0),
+    ("\\boxed{2\\sqrt{3}}", "2\\sqrt{3}", 1.0),
+    # Textual answers have no math verdict, so text matching still decides.
+    ("He was Albert Einstein.", "Albert Einstein", 1.0),
+    ("The capital is Paris.", "Paris", 1.0),
+    ("The capital is Lyon.", "Paris", 0.0),
+]
+
+
+@pytest.mark.cpu
+def test_unified_evaluator_single_reference_math_rejection_beats_text_match(tmp_path):
+    preds, golds, expected = zip(*UNIFIED_QA_CASES)
+    storage = SpyStorage(pd.DataFrame({"question": ["q"] * len(preds), "target": golds, "generated_ans": preds}))
+
+    UnifiedBenchDatasetEvaluator(
+        eval_result_path=str(tmp_path / "stats.json"), eval_type="key2_qa", prompt_template=AnswerJudgePrompt()
+    ).run(storage, input_question_key="question", input_target_key="target")
+
+    assert storage.result["eval_score"].tolist() == list(expected)
+
+
+@pytest.mark.cpu
+def test_unified_evaluator_multi_reference_math_rejection_beats_text_match(tmp_path):
+    rows = [
+        ("\\boxed{3\\pi}", ["3", "4"], 0.0),
+        ("\\boxed{3\\pi}", ["3", "3\\pi"], 1.0),
+        ("So the answer is \\boxed{\\frac{1}{2}}.", ["2", "0.5"], 1.0),
+        ("He was Albert Einstein.", ["Isaac Newton", "Albert Einstein"], 1.0),
+        ("The capital is Lyon.", ["Paris", "Marseille"], 0.0),
+    ]
+    preds, targets, expected = zip(*rows)
+    storage = SpyStorage(
+        pd.DataFrame({"question": ["q"] * len(preds), "targets": list(targets), "generated_ans": preds})
+    )
+
+    UnifiedBenchDatasetEvaluator(
+        eval_result_path=str(tmp_path / "stats.json"), eval_type="key2_q_ma", prompt_template=AnswerJudgePrompt()
+    ).run(storage, input_question_key="question", input_targets_key="targets")
+
+    assert storage.result["eval_score"].tolist() == list(expected)

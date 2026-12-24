@@ -189,13 +189,51 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     # math_verify compare
     # -----------------------------
     def _try_math_verify_compare(self, answer: Any, ground_truth: Any) -> Optional[bool]:
+        """
+        Returns True/False when math_verify parsed both sides and compared them,
+        or None when either side could not be parsed (no math verdict).
+        """
         try:
-            return verify(parse_math_answer(ground_truth), parse_math_answer(answer))
+            gold, pred = parse_math_answer(ground_truth), parse_math_answer(answer)
         except Exception:
             try:
-                return verify(parse(ground_truth), parse(answer))
+                gold, pred = parse(ground_truth), parse(answer)
             except Exception:
                 return None
+        if not gold or not pred:
+            return None
+        try:
+            return verify(gold, pred)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _looks_like_math(value: Any) -> bool:
+        """
+        True when the value reads as a math expression rather than prose:
+        after dropping LaTeX commands (\\frac, \\pi, ...) no word of two or
+        more letters is left. Plain words like "Einstein" also parse to symbol
+        products once wrapped in $...$, so a math_verify mismatch only counts
+        as a rejection when both sides look like math.
+        """
+        text = re.sub(r"\\[A-Za-z]+", "", str(value))
+        return re.search(r"[A-Za-z]{2,}", text) is None
+
+    def _qa_match(self, pred_raw: Any, final_answer: Any, gt: Any) -> Tuple[bool, bool, Optional[bool]]:
+        """
+        Scores one prediction against one reference.
+        Returns (ok, text_ok, math_res). A math_verify verdict wins: True
+        accepts, and False rejects when both answers look like math, so a
+        substring hit cannot override it (\\boxed{3\\pi} vs 3). Text matching
+        decides only when there is no usable math verdict.
+        """
+        text_ok = self._text_contains_match(pred_raw, gt) or self._text_contains_match(final_answer, gt)
+        math_res = self._try_math_verify_compare(final_answer, gt)
+        if math_res is True:
+            return True, text_ok, math_res
+        if math_res is False and self._looks_like_math(final_answer) and self._looks_like_math(gt):
+            return False, text_ok, math_res
+        return text_ok, text_ok, math_res
 
     def _math_verify_compare(self, answer: Any, ground_truth: Any) -> bool:
         res = self._try_math_verify_compare(answer, ground_truth)
@@ -998,9 +1036,7 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
                 continue
 
             final_answer = self.answer_extractor.extract_answer(pred_raw, None)
-            text_ok = self._text_contains_match(pred_raw, gt) or self._text_contains_match(final_answer, gt)
-            math_res = self._try_math_verify_compare(final_answer, gt)
-            ok = text_ok or (math_res is True)
+            ok, _, math_res = self._qa_match(pred_raw, final_answer, gt)
             df.at[idx, output_eval_score_key] = 1.0 if ok else 0.0
             df.at[idx, output_eval_pred_key] = str(final_answer) if (math_res is True) else str(pred_raw)
             df.at[idx, output_eval_valid_key] = True
@@ -1042,9 +1078,8 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
             ok_any = False
             matched_by_text = False
             for gt in targets:
-                text_ok = self._text_contains_match(pred_raw, gt) or self._text_contains_match(final_answer, gt)
-                math_res = self._try_math_verify_compare(final_answer, gt)
-                if text_ok or (math_res is True):
+                ok, text_ok, _ = self._qa_match(pred_raw, final_answer, gt)
+                if ok:
                     ok_any = True
                     matched_by_text = matched_by_text or text_ok
                     break
