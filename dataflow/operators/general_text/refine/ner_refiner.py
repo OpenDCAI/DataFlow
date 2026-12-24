@@ -87,9 +87,10 @@ class NERRefiner(OperatorABC):
             refined_text = original_text
 
             doc = self.nlp(refined_text)
-            for ent in doc.ents:
+            # Replace by position, last entity first, so that the offsets stay valid.
+            for ent in reversed(doc.ents):
                 if ent.label_ in ENTITY_LABELS :
-                    refined_text = refined_text.replace(ent.text, f"[{ent.label_}]")
+                    refined_text = refined_text[:ent.start_char] + f"[{ent.label_}]" + refined_text[ent.end_char:]
 
             if original_text != refined_text:
                 item = refined_text
