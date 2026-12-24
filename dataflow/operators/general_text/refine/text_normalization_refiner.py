@@ -41,6 +41,13 @@ class TextNormalizationRefiner(OperatorABC):
         else:
             return "Normalizes date and currency formats in text to standard representations."
     
+    @staticmethod
+    def _to_iso_date(date_str: str, date_format: str) -> str:
+        try:
+            return datetime.strptime(date_str, date_format).strftime('%Y-%m-%d')
+        except ValueError:
+            return date_str
+
     def run(self, storage: DataFlowStorage, input_key: str):
         self.input_key = input_key
         dataframe = storage.read("dataframe")
@@ -52,20 +59,17 @@ class TextNormalizationRefiner(OperatorABC):
             original_text = item
             refined_text = original_text
 
-            refined_text = re.sub(r'(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})', r'\3-\2-\1', refined_text)
+            refined_text = re.sub(r'(?<![\d./])(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})(?![./]?\d)', r'\3-\2-\1', refined_text)
             date_patterns = [
                 (r'\b(\w+)\s+(\d{1,2}),\s+(\d{4})\b', '%B %d, %Y'),
                 (r'\b(\d{1,2})\s+(\w+)\s+(\d{4})\b', '%d %B %Y')
             ]
             for pattern, date_format in date_patterns:
-                match = re.search(pattern, refined_text)
-                if match:
-                    date_str = match.group(0)
-                    try:
-                        parsed_date = datetime.strptime(date_str, date_format)
-                        refined_text = refined_text.replace(date_str, parsed_date.strftime('%Y-%m-%d'))
-                    except ValueError:
-                        pass
+                refined_text = re.sub(
+                    pattern,
+                    lambda match: self._to_iso_date(match.group(0), date_format),
+                    refined_text,
+                )
 
             refined_text = re.sub(r'\$\s?(\d+(?:,\d{3})*(?:\.\d+)?)', r'\1 USD', refined_text)
 
