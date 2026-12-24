@@ -45,6 +45,7 @@ class ReferenceRemoverRefiner(OperatorABC):
         # 定义要删除的模式 - 更全面的版本
         # 1. 所有<ref>标签及其内容(包括各种不完整形式)
         ref_pattern = re.compile(
+            r'<ref\b[^>]*/>|'          # 自闭合的ref标签，如<ref name="a" />，后面的正文要保留
             r'<ref\b[^>]*>.*?</ref>|'  # 完整的ref标签
             r'<ref\b[^>]*>[^<]*$|'     # 不完整的ref标签(没有闭合)
             r'<ref\b[^>]*>.*?/br'      # ref标签后跟/br(如你示例中的情况)

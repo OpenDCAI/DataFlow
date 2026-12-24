@@ -43,3 +43,24 @@ def test_thousands_separator_and_decimals_stay_in_the_amount():
 @pytest.mark.cpu
 def test_trailing_comma_is_not_part_of_the_amount():
     assert _refine(["Prices: $5, $6."]) == ["Prices: 5 USD, 6 USD."]
+
+
+@pytest.mark.cpu
+def test_every_written_date_is_converted():
+    assert _refine([
+        "From March 5, 2024 to April 6, 2024.",
+        "From 5 March 2024 to 6 April 2024.",
+        "See chapter 12, 2020 and March 5, 2024.",
+    ]) == [
+        "From 2024-03-05 to 2024-04-06.",
+        "From 2024-03-05 to 2024-04-06.",
+        "See chapter 12, 2020 and 2024-03-05.",
+    ]
+
+
+@pytest.mark.cpu
+def test_numeric_dates_are_converted_but_ip_addresses_are_not():
+    assert _refine(["On 25/12/2024 and 24.12.2024.", "Ping 10.0.0.12 or 192.168.1.10."]) == [
+        "On 2024-12-25 and 2024-12-24.",
+        "Ping 10.0.0.12 or 192.168.1.10.",
+    ]
