@@ -1,6 +1,6 @@
 import ast
 import importlib
-import os
+import pkgutil
 import types
 from pathlib import Path
 
@@ -62,19 +62,20 @@ class Registry():
         """
         self._name = name
         self._obj_map = {}
-        self._base_folder = Path(__file__).resolve().parents[1]
-        self._sub_modules = list(os.listdir(self._base_folder / name))
-        if "__init__.py" in self._sub_modules:
-            self._sub_modules.remove("__init__.py")
-        if "__pycache__" in self._sub_modules:
-            self._sub_modules.remove("__pycache__")
-        if len(self._sub_modules) > 0:
-            self.loader_map = dict(zip(self._sub_modules, [None] * len(self._sub_modules)))
-        
+        folder = Path(__file__).resolve().parents[1] / name
+        # Include namespace packages (no __init__.py) alongside plain modules.
+        modules = (
+            path.stem
+            for path in folder.iterdir()
+            if path.name not in {"__init__.py", "__pycache__"}
+            and (path.suffix == ".py" or path.is_dir())
+        )
+        self.loader_map = dict.fromkeys(sorted(modules))
+
     def _init_loaders(self):
-        for module_name in self.loader_map.keys():
-            module_path = f"dataflow.{self._name}.{module_name}"
-            self.loader_map[module_name] = importlib.import_module(module_path)
+        for name, loader in self.loader_map.items():
+            if loader is None:
+                self.loader_map[name] = importlib.import_module(f"dataflow.{self._name}.{name}")
 
     def _do_register(self, name, obj):
         if name not in self._obj_map:
@@ -103,8 +104,7 @@ class Registry():
         ret = self._obj_map.get(name)
         logger = get_logger()
         if ret is None:
-            if None in self.loader_map.values():
-                self._init_loaders()
+            self._init_loaders()
             for module_lib in self.loader_map.values():
                 # module_path = "dataflow.operators." + x
                 try:
@@ -227,10 +227,15 @@ class Registry():
         return capture.get()
 
     def _get_all(self):
-        if None in self.loader_map.values():
-            self._init_loaders()
+        self._init_loaders()
         for loader in self.loader_map.values():
-            loader._import_all()
+            import_all = getattr(loader, "_import_all", None)
+            if callable(import_all):
+                import_all()
+            elif hasattr(loader, "__path__"):
+                modules = pkgutil.walk_packages(loader.__path__, prefix=f"{loader.__name__}.")
+                for name in sorted(info.name for info in modules):
+                    importlib.import_module(name)
 
     def get_obj_map(self):
         """
