@@ -10,9 +10,10 @@ class RemoveImageRefsRefiner(OperatorABC):
     def __init__(self):
         self.logger = get_logger()
         self.image_pattern = re.compile(
-            r'!\[\]\(images\/[0-9a-fA-F]\.jpg\)|'
-            r'[a-fA-F0-9]+\.[a-zA-Z]{3,4}\)|'
-            r'!\[\]\(images\/[a-f0-9]|'
+            r'!\[\]\(images\/[^()\n]+\)|'  # 完整的图片引用
+            r'!\[\]\(images\/[0-9a-fA-F]+|'  # 被截断的图片引用
+            # 截断后剩下的哈希图片名。限制长度和前一个字符，避免误删链接和普通文件名，如(https://github.com)
+            r'(?<![\w/.-])[0-9a-fA-F]{16,}\.[a-zA-Z]{3,4}\)|'
             r'图\s+\d+-\d+：[\u4e00-\u9fa5a-zA-Z0-9]+|'
             r'(?:[一二三四五六七八九十零壹贰叁肆伍陆柒捌玖拾佰仟万亿]+){5,}|'  # 正则6（汉字数字）
             r"u200e|"
