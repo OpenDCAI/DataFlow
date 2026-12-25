@@ -3,7 +3,7 @@ from tqdm import tqdm
 import logging
 import re
 from word2number import w2n
-from math_verify import parse
+from dataflow.utils.reasoning.math_verify_compat import parse
 from dataflow.utils.utils import get_logger
 
 _MATH_DELIMITERS = ("$", "\\boxed", "\\(", "\\[")

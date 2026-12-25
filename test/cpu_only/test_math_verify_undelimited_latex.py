@@ -6,6 +6,7 @@ from dataflow.operators.core_text.eval.bench_dataset_evaluator_question import B
 from dataflow.operators.core_text.eval.unified_bench_dataset_evaluator import UnifiedBenchDatasetEvaluator
 from dataflow.operators.reasoning.filter.reasoning_answer_groundtruth_filter import ReasoningAnswerGroundTruthFilter
 from dataflow.prompts.model_evaluation.general import AnswerJudgePrompt
+from dataflow.utils.reasoning import math_verify_compat
 from dataflow.utils.storage import DataFlowStorage
 
 
@@ -87,6 +88,13 @@ UNIFIED_QA_CASES = [
     ("He was Albert Einstein.", "Albert Einstein", 1.0),
     ("The capital is Paris.", "Paris", 1.0),
     ("The capital is Lyon.", "Paris", 0.0),
+    # Different words must not match as products of symbols (a*i*p*r*s).
+    ("\\boxed{Pairs}", "Paris", 0.0),
+    ("\\boxed{cat}", "act", 0.0),
+    # An implicit product is math, so the rejection beats the substring "3".
+    ("\\boxed{3xy}", "3", 0.0),
+    ("\\boxed{y+x}", "x+y", 1.0),
+    ("Einstein", "Albert Einstein", 1.0),
 ]
 
 
@@ -110,6 +118,11 @@ def test_unified_evaluator_multi_reference_math_rejection_beats_text_match(tmp_p
         ("So the answer is \\boxed{\\frac{1}{2}}.", ["2", "0.5"], 1.0),
         ("He was Albert Einstein.", ["Isaac Newton", "Albert Einstein"], 1.0),
         ("The capital is Lyon.", ["Paris", "Marseille"], 0.0),
+        ("\\boxed{Pairs}", ["Paris", "Lyon"], 0.0),
+        ("\\boxed{cat}", ["act", "tac"], 0.0),
+        ("\\boxed{3xy}", ["3", "4"], 0.0),
+        ("\\boxed{3xy}", ["3", "3yx"], 1.0),
+        ("Einstein", ["Isaac Newton", "Albert Einstein"], 1.0),
     ]
     preds, targets, expected = zip(*rows)
     storage = SpyStorage(
@@ -121,3 +134,27 @@ def test_unified_evaluator_multi_reference_math_rejection_beats_text_match(tmp_p
     ).run(storage, input_question_key="question", input_targets_key="targets")
 
     assert storage.result["eval_score"].tolist() == list(expected)
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("windows", [True, False])
+def test_math_verify_compat_disables_timeouts_only_on_windows(monkeypatch, windows):
+    calls = []
+    monkeypatch.setattr(math_verify_compat, "_timeouts_broken", lambda: windows)
+    monkeypatch.setattr(math_verify_compat, "_parse", lambda pred, **kw: calls.append(("parse", kw)) or [pred])
+    monkeypatch.setattr(math_verify_compat, "_verify", lambda gold, target, **kw: calls.append(("verify", kw)) or True)
+
+    math_verify_compat.verify(math_verify_compat.parse("42"), math_verify_compat.parse("42"))
+    math_verify_compat.parse("42", parsing_timeout=3)
+
+    expected = [{"parsing_timeout": None}, {"parsing_timeout": None}, {"timeout_seconds": None}] if windows else [{}, {}, {}]
+    assert [kw for _, kw in calls[:3]] == expected
+    assert calls[3] == ("parse", {"parsing_timeout": 3})
+
+
+@pytest.mark.cpu
+def test_math_verify_compat_compares_without_timeouts(monkeypatch):
+    monkeypatch.setattr(math_verify_compat, "_timeouts_broken", lambda: True)
+
+    assert math_verify_compat.verify(math_verify_compat.parse("$42$"), math_verify_compat.parse("$42$")) is True
+    assert math_verify_compat.verify(math_verify_compat.parse("$7$"), math_verify_compat.parse("$8$")) is False

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
-from math_verify import parse, verify
+from dataflow.utils.reasoning.math_verify_compat import parse, verify
 import torch
 import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -210,30 +210,37 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     @staticmethod
     def _looks_like_math(value: Any) -> bool:
         """
-        True when the value reads as a math expression rather than prose:
-        after dropping LaTeX commands (\\frac, \\pi, ...) no word of two or
-        more letters is left. Plain words like "Einstein" also parse to symbol
-        products once wrapped in $...$, so a math_verify mismatch only counts
-        as a rejection when both sides look like math.
+        True when the value reads as a math expression rather than prose.
+        After dropping LaTeX commands (\\frac, \\pi, ...), a value with no
+        run of two or more letters is math (x+y, \\frac{1}{2}). A value with
+        such runs is math only when it also has a digit or an operator and
+        every run is short, as in an implicit product (3xy, 2ab+c). Bare
+        words (cat, Paris, Albert Einstein) are not: wrapped in $...$ they
+        parse to commutative symbol products, so "cat" would equal "act".
         """
         text = re.sub(r"\\[A-Za-z]+", "", str(value))
-        return re.search(r"[A-Za-z]{2,}", text) is None
+        words = re.findall(r"[A-Za-z]{2,}", text)
+        if not words:
+            return True
+        has_math_char = re.search(r"[0-9+\-*/^=<>]", text) is not None
+        return has_math_char and all(len(word) <= 3 for word in words)
 
     def _qa_match(self, pred_raw: Any, final_answer: Any, gt: Any) -> Tuple[bool, bool, Optional[bool]]:
         """
         Scores one prediction against one reference.
-        Returns (ok, text_ok, math_res). A math_verify verdict wins: True
-        accepts, and False rejects when both answers look like math, so a
-        substring hit cannot override it (\\boxed{3\\pi} vs 3). Text matching
-        decides only when there is no usable math verdict.
+        Returns (ok, text_ok, math_res). When both answers look like math,
+        a math_verify verdict decides either way, so a substring hit cannot
+        override a rejection (\\boxed{3xy} vs 3). Otherwise the verdict is
+        ignored (math_res is None) and text matching decides, so different
+        words are not equal as symbol products (\\boxed{cat} vs act).
         """
         text_ok = self._text_contains_match(pred_raw, gt) or self._text_contains_match(final_answer, gt)
-        math_res = self._try_math_verify_compare(final_answer, gt)
-        if math_res is True:
-            return True, text_ok, math_res
-        if math_res is False and self._looks_like_math(final_answer) and self._looks_like_math(gt):
-            return False, text_ok, math_res
-        return text_ok, text_ok, math_res
+        math_res = None
+        if self._looks_like_math(final_answer) and self._looks_like_math(gt):
+            math_res = self._try_math_verify_compare(final_answer, gt)
+        if math_res is None:
+            return text_ok, text_ok, None
+        return math_res, text_ok, math_res
 
     def _math_verify_compare(self, answer: Any, ground_truth: Any) -> bool:
         res = self._try_math_verify_compare(answer, ground_truth)

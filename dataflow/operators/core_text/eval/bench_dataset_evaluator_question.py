@@ -7,7 +7,7 @@ from dataflow.core import LLMServingABC
 from dataflow.core import OperatorABC
 from dataflow.core.prompt import prompt_restrict
 
-from math_verify import parse, verify
+from dataflow.utils.reasoning.math_verify_compat import parse, verify
 from dataflow import get_logger
 from typing import Literal, Union
 import pandas as pd

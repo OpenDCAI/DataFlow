@@ -4,7 +4,7 @@ from dataflow.utils.storage import DataFlowStorage
 from dataflow import get_logger
 from dataflow.core import OperatorABC
 from typing import Literal
-from math_verify import parse, verify
+from dataflow.utils.reasoning.math_verify_compat import parse, verify
 import pandas as pd
 
 @OPERATOR_REGISTRY.register()
