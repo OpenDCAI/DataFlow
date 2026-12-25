@@ -1,4 +1,4 @@
-from dataflow.utils.reasoning.AnswerExtraction import StringCleaner, UnitTextManager, AnswerExtractor
+from dataflow.utils.reasoning.AnswerExtraction import StringCleaner, UnitTextManager, AnswerExtractor, parse_math_answer
 from dataflow.prompts.model_evaluation.general import AnswerJudgePrompt
 from dataflow.core.prompt import DIYPromptABC
 from dataflow.utils.registry import OPERATOR_REGISTRY
@@ -7,7 +7,7 @@ from dataflow.core import LLMServingABC
 from dataflow.core import OperatorABC
 from dataflow.core.prompt import prompt_restrict
 
-from math_verify import parse, verify
+from dataflow.utils.reasoning.math_verify_compat import parse, verify
 from dataflow import get_logger
 from typing import Literal, Union
 import pandas as pd
@@ -53,7 +53,7 @@ class BenchDatasetEvaluator(OperatorABC):
 
     def math_verify_compare(self, answer, ground_truth):
         try:
-            return verify(parse(str(ground_truth)), parse(str(answer)))
+            return verify(parse_math_answer(ground_truth), parse_math_answer(answer))
         except Exception:
             try:
                 return verify(parse(ground_truth), parse(answer))
