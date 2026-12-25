@@ -50,3 +50,12 @@ def test_failed_import_does_not_cache_partial_module(lazy_package):
     for _ in range(2):
         with pytest.raises(RuntimeError, match="incomplete"):
             package.First
+
+
+def test_registry_enumerates_lazy_exports(lazy_package, monkeypatch):
+    package, _ = lazy_package
+    monkeypatch.setattr(registry.OPERATOR_REGISTRY, "loader_map", {"sample_ops": package})
+
+    registry.OPERATOR_REGISTRY._get_all()
+
+    assert set(package._loaded_classes) == {"First", "Second"}
