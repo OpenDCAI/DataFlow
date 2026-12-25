@@ -47,8 +47,8 @@ class HtmlUrlRemoverRefiner(OperatorABC):
             original_text = item
             refined_text = original_text
 
-            # Remove URLs
-            refined_text = re.sub(r'https?:\/\/\S+[\r\n]*', '', refined_text, flags=re.MULTILINE)
+            # Remove URLs, up to the quote or tag that ends them, so that the HTML around them stays whole
+            refined_text = re.sub(r'https?:\/\/[^\s<>"]+[\r\n]*', '', refined_text, flags=re.MULTILINE)
             # Remove HTML tags
             refined_text = re.sub(r'<.*?>', '', refined_text)
 
