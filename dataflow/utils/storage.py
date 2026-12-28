@@ -40,7 +40,14 @@ def _check_output_path(storage, step):
     if step <= 0:
         raise ValueError("Call storage.step() before writing an output")
     target = storage._get_cache_file_path(step)
-    source = os.fspath(storage.first_entry_file_name)
+    _check_source_path(storage.first_entry_file_name, target)
+    return target
+
+
+def _check_source_path(source, target):
+    if source is None:
+        return
+    source = os.fspath(source)
     if source and not source.startswith(("hf:", "ms:")):
         same_path = os.path.realpath(source) == os.path.realpath(target)
         if same_path or (
@@ -48,7 +55,6 @@ def _check_output_path(storage, step):
             and os.path.samefile(source, target)
         ):
             raise ValueError("Storage output must be distinct from the input source")
-    return target
 
 
 class DataFlowStorage(ABC):
@@ -468,8 +474,10 @@ class DummyStorage(DataFlowStorage):
         self,
         cache_path:str=None,
         file_name_prefix:str=None,  
-        cache_type: Literal["json", "jsonl", "csv", "parquet", "pickle", None] = None
+        cache_type: Literal["json", "jsonl", "csv", "parquet", "pickle", None] = None,
+        source_path=None,
     ):
+        self._source_path = source_path
         self._data = None
         self.cache_path = cache_path
         self.file_name_prefix = file_name_prefix
@@ -494,6 +502,7 @@ class DummyStorage(DataFlowStorage):
         self._data = data
         if self.cache_type != None:
             cache_file_path = os.path.join(self.cache_path, f"{self.file_name_prefix}.{self.cache_type}")
+            _check_source_path(self._source_path, cache_file_path)
             os.makedirs(os.path.dirname(cache_file_path), exist_ok=True)
             if self.cache_type == "json":
                 data.to_json(cache_file_path, orient="records", force_ascii=False, indent=2)

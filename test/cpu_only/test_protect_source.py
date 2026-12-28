@@ -66,3 +66,18 @@ def test_source_aliases(tmp_path, link):
     with pytest.raises(ValueError, match="source"):
         FileStorage(str(source), str(tmp_path), "p").step().write([{"text": "new"}])
     assert source.read_bytes() == b'{"text":"ABC"}\n'
+
+
+@pytest.mark.parametrize("batch", [0, 1])
+def test_wrapper_batch_cache_cannot_overwrite_source(tmp_path, batch):
+    from dataflow.wrapper import BatchWrapper
+
+    source = tmp_path / f"p_step0_batch{batch}.jsonl"
+    original = b'{"text":"ONE"}\n{"text":"TWO"}\n'
+    source.write_bytes(original)
+    storage = FileStorage(str(source), str(tmp_path), "p")
+    op = BatchWrapper(LowercaseRefiner(), batch_size=1, batch_cache=True)
+    with pytest.raises(ValueError, match="source"):
+        op.run(storage.step(), input_key="text")
+    assert source.read_bytes() == original
+    assert not (tmp_path / "p_step1.jsonl").exists()
