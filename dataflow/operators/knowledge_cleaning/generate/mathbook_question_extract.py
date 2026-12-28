@@ -219,13 +219,15 @@ Please make sure you have GPU on your machine.
         full_input_image_list = []
         full_input_label_list = []
 
-        for page_idx in range(max_page_idx):
+        # 每一页都要作为 page_n 处理一次，最后一页没有下一页，只传入它自己
+        for page_idx in range(max_page_idx + 1):
             image_list = []
             label_list = []
             image_list.append(os.path.join(page_folder, f"page_{page_idx}.jpg"))
             label_list.append(f"page_{page_idx}")
-            image_list.append(os.path.join(page_folder, f"page_{page_idx+1}.jpg"))
-            label_list.append(f"page_{page_idx+1}")
+            if page_idx < max_page_idx:
+                image_list.append(os.path.join(page_folder, f"page_{page_idx+1}.jpg"))
+                label_list.append(f"page_{page_idx+1}")
             
             if page_idx in img_dict:
                 image_list.extend(img_dict[page_idx])
