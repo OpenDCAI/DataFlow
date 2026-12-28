@@ -33,6 +33,9 @@ def database_manager(tmp_path):
                  id="two-aliases-other-row-order"),
     pytest.param("SELECT owner FROM deals", "SELECT owner AS rep FROM deals ORDER BY id DESC", id="repeated-rows"),
     pytest.param(f"SELECT owner, amount {WON}", f"SELECT amount, owner {WON}", id="same-names-other-order"),
+    pytest.param("SELECT NULL AS a", "SELECT NULL AS b", id="null-with-other-name"),
+    pytest.param("SELECT NULL AS a UNION ALL SELECT '' UNION ALL SELECT 'x'",
+                 "SELECT 'x' AS a UNION ALL SELECT '' UNION ALL SELECT NULL", id="null-empty-and-text-other-row-order"),
 ])
 def test_same_result_is_equal(database_manager, gold, pred):
     result = database_manager.compare_queries("crm", gold, pred)
@@ -57,6 +60,9 @@ def test_same_result_is_equal(database_manager, gold, pred):
     pytest.param(f"SELECT owner {WON}", f"SELECT owner AS rep, amount {WON}", id="extra-column"),
     pytest.param(f"SELECT owner {NONE_OPEN}", f"SELECT owner AS rep, amount {NONE_OPEN}", id="extra-column-no-rows"),
     pytest.param(f"SELECT owner {NONE_OPEN}", "", id="empty-reply-no-rows"),
+    pytest.param("SELECT NULL AS a", "SELECT '' AS b", id="null-and-empty-string"),
+    pytest.param("SELECT NULL AS a", "SELECT '' AS a", id="null-and-empty-string-same-name"),
+    pytest.param("SELECT NULL AS a", "SELECT 'None' AS b", id="null-and-the-text-none"),
     # The first of two columns with one name is lost, so (owner, stage) and (id, stage) look alike
     pytest.param("SELECT owner AS a, stage AS a FROM deals", "SELECT id AS b, stage AS b FROM deals",
                  id="repeated-names"),
@@ -67,6 +73,12 @@ def test_other_result_is_not_equal(database_manager, gold, pred):
     assert result["result1_success"] and result["result2_success"]
     assert result["equal"] is False
     assert result["differences"]
+
+
+def test_difference_shows_null_and_empty_string(database_manager):
+    result = database_manager.compare_queries("crm", "SELECT NULL AS a", "SELECT '' AS a")
+
+    assert result["differences"] == ["Row 0 differs: {'a': None} vs {'a': ''}"]
 
 
 RIGHT = f"SELECT SUM(amount) {WON}"

@@ -292,19 +292,22 @@ class DatabaseManager:
             )
             return comparison
         
-        # Compare data - use a simpler approach that avoids None comparison issues
+        # Compare data. NULL is not an empty string, so it stays None
         def normalize_row(row, columns):
-            """Normalize row data, converting None to empty string to avoid comparison issues"""
+            """Normalize row data to sorted pairs of a column and its value as text, or None"""
             normalized_items = []
             items = enumerate(row[c] for c in columns) if by_position else row.items()
             for k, v in items:
-                # Convert None to empty string to avoid comparison issues
-                normalized_value = "" if v is None else str(v)
+                normalized_value = None if v is None else str(v)
                 normalized_items.append((k, normalized_value))
             return tuple(sorted(normalized_items))
         
-        data1 = sorted([normalize_row(row, result1.columns) for row in result1.data])
-        data2 = sorted([normalize_row(row, result2.columns) for row in result2.data])
+        def sort_key(row):
+            """None cannot be compared with text, so it is ordered by a flag"""
+            return [(k, v is not None, v or "") for k, v in row]
+        
+        data1 = sorted([normalize_row(row, result1.columns) for row in result1.data], key=sort_key)
+        data2 = sorted([normalize_row(row, result2.columns) for row in result2.data], key=sort_key)
         
         if data1 == data2:
             comparison['equal'] = True
