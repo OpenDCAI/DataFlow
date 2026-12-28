@@ -70,11 +70,17 @@ class CategoryUtils:
                         scorer=fuzz.WRatio,
                         threshold: int = 70) -> str | None:
         raw_clean = self.normalize_text(raw_label)
-        best, score, _ = process.extractOne(
+        # 选项也要做同样的归一化，否则大小写和标点会拉低正确选项的得分
+        clean_choices = [self.normalize_text(choice) for choice in choices]
+        # 完全一致时直接返回：WRatio 会给包含关系打出接近的分数
+        if raw_clean in clean_choices:
+            return choices[clean_choices.index(raw_clean)]
+        _, score, index = process.extractOne(
             query=raw_clean,
-            choices=choices,
+            choices=clean_choices,
             scorer=scorer
-    )
+        )
+        best = choices[index]
         return best if score >= threshold else None
 
     def normalize_categories(
