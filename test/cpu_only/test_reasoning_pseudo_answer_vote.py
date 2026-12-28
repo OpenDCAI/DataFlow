@@ -55,3 +55,17 @@ def test_responses_without_an_answer_do_not_win_the_vote():
     assert result["pseudo_correct_solution_example"].tolist() == ["So \\boxed{5}", "So \\boxed{7}"]
     assert result["pseudo_solutions"].tolist() == [["So \\boxed{5}"], ["So \\boxed{7}", "So \\boxed{7}"]]
     assert result["pseudo_answers"].tolist()[0] == ["", "", "5"]
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("index", [[1, 2], [0, 2]])
+def test_pseudo_answers_stay_aligned_after_filtering(index):
+    storage = SpyStorage(pd.DataFrame({"instruction": ["q0", "q1"]}, index=index))
+    serving = ScriptedServing([["no answer", r"So \boxed{42}"]])
+
+    ReasoningPseudoAnswerGenerator(llm_serving=serving, max_times=1).run(storage)
+
+    result = storage.result
+    assert result["instruction"].tolist() == ["q1"]
+    assert result["pseudo_answer_value"].tolist() == ["42"]
+    assert result["pseudo_correct_solution_example"].tolist() == [r"So \boxed{42}"]

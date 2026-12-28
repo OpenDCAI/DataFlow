@@ -117,7 +117,7 @@ class ReasoningPseudoAnswerGenerator(OperatorABC):
         self.input_key, self.output_key_answer, self.output_key_answer_value = input_key, output_key_answer, output_key_answer_value
         self.output_key_solutions, self.output_key_correct_solution_example = output_key_solutions, output_key_correct_solution_example
         self.extractor = self.get_extractor()
-        dataframe = storage.read("dataframe")
+        dataframe = storage.read("dataframe").reset_index(drop=True)
         self._validate_dataframe(dataframe)
 
         input_data_number = dataframe.shape[0]
