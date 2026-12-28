@@ -178,6 +178,12 @@ def run_compiled_pipeline(
     ``resume_from_last=True`` default. Other backends retain compatibility
     behavior.
     """
+    from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_output_path
+
+    for node in pipeline.op_nodes_list:
+        if node.op_obj is not None and isinstance(node.storage, (FileStorage, LazyFileStorage)):
+            _check_output_path(node.storage, node.storage.operator_step + 1)
+
     if resume_from_last and resume_step == 0:
         directory = _automatic_checkpoint_path(pipeline, batch_size)
         if directory is not None:

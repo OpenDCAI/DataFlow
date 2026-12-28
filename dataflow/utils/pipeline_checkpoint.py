@@ -141,6 +141,9 @@ class PipelineCheckpoint:
         ]
         if len(set(self.outputs)) != len(self.outputs) or source in self.outputs:
             raise ValueError("Checkpoint outputs must be distinct from each other and the source")
+        # Different names can still refer to the same file via a hard link.
+        if any(path.exists() and path.samefile(source) for path in self.outputs):
+            raise ValueError("Checkpoint output must be distinct from the input source")
         self.path = Path(directory).resolve() / "manifest.json"
         if self.path in self.outputs or self.path == source:
             raise ValueError("Checkpoint manifest conflicts with data files")

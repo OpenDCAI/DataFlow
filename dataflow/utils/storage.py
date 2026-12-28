@@ -35,6 +35,22 @@ def _clean_surrogates(obj: Any) -> Any:
         return obj
 
 
+def _check_output_path(storage, step):
+    """Validate the write cursor and detect aliases before opening any output."""
+    if step <= 0:
+        raise ValueError("Call storage.step() before writing an output")
+    target = storage._get_cache_file_path(step)
+    source = os.fspath(storage.first_entry_file_name)
+    if source and not source.startswith(("hf:", "ms:")):
+        same_path = os.path.realpath(source) == os.path.realpath(target)
+        if same_path or (
+            os.path.exists(source) and os.path.exists(target)
+            and os.path.samefile(source, target)
+        ):
+            raise ValueError("Storage output must be distinct from the input source")
+    return target
+
+
 class DataFlowStorage(ABC):
     """
     Abstract base class for data storage.
@@ -370,12 +386,13 @@ class LazyFileStorage(DataFlowStorage):
             raise ValueError(f"Unsupported data type: {type(data)}")
 
         target_step = self.operator_step + 1
+        target = _check_output_path(self, target_step)
         with self._lock:
             self._buffers[target_step] = dataframe.reset_index(drop=True)
             self._dirty_steps.add(target_step)
 
         self.logger.success(f"[buffer] Buffered data for step {target_step} (type={self.cache_type}); not persisted yet.")
-        return self._get_cache_file_path(target_step)
+        return target
 
     # ---------- 落盘 ----------
     def flush_step(self, step: int):
@@ -401,7 +418,7 @@ class LazyFileStorage(DataFlowStorage):
                 return
             df = self._buffers[step]
 
-        file_path = self._get_cache_file_path(step)
+        file_path = _check_output_path(self, step)
         os.makedirs(os.path.dirname(file_path) or ".", exist_ok=True)
 
         # 原子写：先写临时文件，再替换
@@ -716,7 +733,7 @@ class FileStorage(DataFlowStorage):
         # else:
         #     raise ValueError(f"Unsupported data type: {type(data)}")
 
-        file_path = self._get_cache_file_path(self.operator_step + 1)
+        file_path = _check_output_path(self, self.operator_step + 1)
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         self.logger.success(f"Writing data to {file_path} with type {self.cache_type}")
         if self.cache_type == "json":
@@ -1091,7 +1108,7 @@ class BatchedFileStorage(FileStorage):
         else:
             raise ValueError(f"Unsupported data type: {type(data)}")
 
-        file_path = self._get_cache_file_path(self.operator_step + 1)
+        file_path = _check_output_path(self, self.operator_step + 1)
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         self.logger.success(f"Writing data to {file_path} with type {self.cache_type}")
         if self.cache_type == "jsonl":
