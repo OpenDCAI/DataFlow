@@ -78,6 +78,8 @@ class BlocklistFilter(OperatorABC):
         self.output_key = output_key
         dataframe = storage.read("dataframe")
         self.logger.info(f"Running {self.__class__.__name__}...")
+        # 词表中既有单词也有由空格分隔的短语，按各自的词数取滑动窗口匹配
+        entry_lengths = {len(entry.split()) for entry in self.blocklist}
         valid_checks = []
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
             if text:
@@ -85,7 +87,12 @@ class BlocklistFilter(OperatorABC):
                     text = word_tokenize(text.lower())
                 else:
                     text = text.lower().split()
-                blocklist_count = sum(1 for word in text if word in self.blocklist)
+                blocklist_count = sum(
+                    1
+                    for length in entry_lengths
+                    for start in range(len(text) - length + 1)
+                    if " ".join(text[start:start + length]) in self.blocklist
+                )
                 valid_checks.append(blocklist_count <= self.threshold)
             else:
                 valid_checks.append(0)
