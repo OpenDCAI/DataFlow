@@ -400,16 +400,24 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     # -----------------------------
     # micro-F1 / Jaccard
     # -----------------------------
-    def _set_metrics(self, pred: set, gold: set) -> Dict[str, float]:
+    def _set_metrics(self, pred: set, gold: set) -> Tuple[Dict[str, float], int]:
+        """Return per-question metrics and the match count for corpus micro-F1."""
         if pred is None or gold is None:
-            return {"precision": 0.0, "recall": 0.0, "f1": 0.0, "jaccard": 0.0, "exact_set": 0.0}
+            return {"precision": 0.0, "recall": 0.0, "f1": 0.0, "jaccard": 0.0, "exact_set": 0.0}, 0
         inter = len(pred & gold)
         p = inter / len(pred) if len(pred) > 0 else 0.0
         r = inter / len(gold) if len(gold) > 0 else 0.0
         f1 = (2 * p * r / (p + r)) if (p + r) > 0 else 0.0
         j = inter / len(pred | gold) if len(pred | gold) > 0 else 0.0
         exact = 1.0 if pred == gold else 0.0
-        return {"precision": float(p), "recall": float(r), "f1": float(f1), "jaccard": float(j), "exact_set": float(exact)}
+        metrics = {
+            "precision": float(p),
+            "recall": float(r),
+            "f1": float(f1),
+            "jaccard": float(j),
+            "exact_set": float(exact),
+        }
+        return metrics, inter
 
     # -----------------------------
     # LLM loglikelihood 适配（尽量兼容不同 serving 实现）
@@ -830,7 +838,7 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
                 storage.write(df)
                 return required
 
-            self._eval_mc_multi(
+            stats = self._eval_mc_multi(
                 df=df,
                 question_col=question_col,
                 choices_col=choices_col,
@@ -840,7 +848,6 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
             )
             storage.write(df)
 
-            stats = self._stats_for_multiselect(df)
             stats.update({
                 "bench_name_or_prefix": storage.file_name_prefix,
                 "type": eval_type,
@@ -936,28 +943,6 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
             "total_samples": int(total),
             "valid_samples": int(valid),
             "accuracy": float(acc),
-        }
-
-    # -----------------------------
-    # 统计：多选（f1/jaccard 等）
-    # -----------------------------
-    def _stats_for_multiselect(self, df: pd.DataFrame) -> Dict[str, Any]:
-        output_eval_valid_key = self.output_eval_valid_key
-        output_eval_score_key = self.output_eval_score_key
-
-        total = len(df)
-        valid_mask = df[output_eval_valid_key] == True
-        valid = int(valid_mask.sum())
-        # eval_score 默认存 f1
-        if valid > 0:
-            f1_mean = float(df.loc[valid_mask, output_eval_score_key].mean())   
-        else:
-            f1_mean = 0.0
-        # 如果你想要更多维度（jaccard/exact_set），可以从 eval_pred 里扩展存 dict，这里先给最小
-        return {
-            "total_samples": int(total),
-            "valid_samples": int(valid),
-            "micro_f1_mean": float(f1_mean),
         }
 
     # -----------------------------
@@ -1242,13 +1227,15 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
         labels_col: str,
         pred_col: str,
         metric_type: str,
-    ) -> None:
+    ) -> Dict[str, Any]:
         output_eval_valid_key = self.output_eval_valid_key
         output_eval_error_key = self.output_eval_error_key
         output_eval_pred_key = self.output_eval_pred_key
         output_eval_score_key = self.output_eval_score_key
 
-        # 这里按你说的“先最小落地”：从 pred_col 解析集合 -> micro_f1
+        valid_samples = 0
+        true_positives = 0
+        total_labels = 0
         for idx, row in df.iterrows():
             choices = row[choices_col]
             gold = row[labels_col]
@@ -1275,7 +1262,10 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
                 df.at[idx, output_eval_error_key] = "parse_failed"
                 continue
 
-            m = self._set_metrics(pred_set, gold_set)
+            m, matches = self._set_metrics(pred_set, gold_set)
+            valid_samples += 1
+            true_positives += matches
+            total_labels += len(pred_set) + len(gold_set)
             # eval_score 默认存 f1（你的上层聚合最常用）
             df.at[idx, output_eval_score_key] = float(m["f1"])
             # eval_pred 存更丰富的信息，便于 debug
@@ -1285,6 +1275,13 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
             )
             df.at[idx, output_eval_valid_key] = True
             df.at[idx, output_eval_error_key] = ""
+
+        # Keep the existing stats key. Across valid rows, |pred| + |gold| = 2TP + FP + FN.
+        return {
+            "total_samples": len(df),
+            "valid_samples": valid_samples,
+            "micro_f1_mean": 2 * true_positives / total_labels if total_labels else 0.0,
+        }
 
     def _normalize_multilabel_to_set(self, labels: Any, n: int) -> Optional[set]:
         if labels is None:
@@ -1426,7 +1423,7 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
                 "- key2_qa：math_verify（或 use_semantic_judge=True 时 semantic_judge）\n"
                 "- key2_q_ma：any_math_verify（多参考）\n"
                 "- key3_q_choices_a：ll_choice_acc（基于 loglikelihood；无 serving 接口时使用 HF forward 计算 ll）\n"
-                "- key3_q_choices_as：micro_f1（解析多选集合后计算）\n"
+                "- key3_q_choices_as：micro_f1（逐题输出 F1，micro_f1_mean 按所有有效题目的 TP、FP 和 FN 总数计算）\n"
                 "- key3_q_a_rejected：pairwise_ll_winrate（基于 ll 比较 better vs rejected）\n\n"
                 "初始化参数：\n"
                 "- eval_result_path：统计结果落盘路径\n"
@@ -1464,7 +1461,8 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
             "- key2_qa (math_verify or semantic_judge)\n"
             "- key2_q_ma (any_math_verify)\n"
             "- key3_q_choices_a (ll_choice_acc)\n"
-            "- key3_q_choices_as (micro_f1)\n"
+            "- key3_q_choices_as (micro_f1). Each row stores its F1. "
+            "The micro_f1_mean field uses total TP, FP and FN across valid questions.\n"
             "- key3_q_a_rejected (pairwise_ll_winrate)\n\n"
             "Input Parameters:\n"
             "- eval_result_path: Path to save aggregated statistics\n"
