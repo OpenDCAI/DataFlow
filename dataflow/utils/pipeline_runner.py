@@ -87,6 +87,8 @@ def run_legacy_pipeline(
     The historical cursor format remains supported for existing callers. New
     crash-safe runs should use ``checkpoint_dir`` and the manifest runner.
     """
+    from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_output_path
+
     if resume_step > 0 and resume_from_last:
         raise ValueError("Cannot set both `resume_step` and `resume_from_last` to True.")
 
@@ -109,11 +111,17 @@ def run_legacy_pipeline(
                 f"Resuming from last success step {resume_step}, batch step {resume_batch}."
             )
 
-    for index, node in enumerate(pipeline.op_nodes_list):
-        step = index - 1
-        if step < resume_step:
-            continue
+    # The input node precedes step 0. Validate the remaining steps before any writes.
+    pending_steps = [
+        (step, node)
+        for step, node in enumerate(pipeline.op_nodes_list, start=-1)
+        if step >= resume_step
+    ]
+    for _, node in pending_steps:
+        if node.op_obj is not None and isinstance(node.storage, (FileStorage, LazyFileStorage)):
+            _check_output_path(node.storage, node.storage.operator_step + 1)
 
+    for step, node in pending_steps:
         if node.llm_serving is not None:
             if pipeline.active_llm_serving and pipeline.active_llm_serving is not node.llm_serving:
                 pipeline.active_llm_serving.cleanup()
@@ -156,7 +164,7 @@ def run_legacy_pipeline(
         if resume_from_last:
             resume_batch = 0
             with cache_path.open("w", encoding="utf-8") as stream:
-                stream.write(f"{index},{resume_batch}\n")
+                stream.write(f"{step + 1},{resume_batch}\n")
 
         if node.llm_serving is not None:
             pipeline.llm_serving_counter[pipeline.active_llm_serving] -= 1
@@ -178,12 +186,6 @@ def run_compiled_pipeline(
     ``resume_from_last=True`` default. Other backends retain compatibility
     behavior.
     """
-    from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_output_path
-
-    for node in pipeline.op_nodes_list:
-        if node.op_obj is not None and isinstance(node.storage, (FileStorage, LazyFileStorage)):
-            _check_output_path(node.storage, node.storage.operator_step + 1)
-
     if resume_from_last and resume_step == 0:
         directory = _automatic_checkpoint_path(pipeline, batch_size)
         if directory is not None:
