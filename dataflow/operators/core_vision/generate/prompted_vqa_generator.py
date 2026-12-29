@@ -25,7 +25,7 @@ class PromptedVQAGenerator(OperatorABC):
                 "- output_key：输出生成内容的字段名，默认为'generated_content'\n"
                 "输出参数：\n"
                 "- 返回输出字段名，用于后续算子引用\n"
-                "- 在数据框中添加包含生成回答的新列"
+                "- 保留所有行，输入为空或缺失的行在回答列中写入空字符串"
             )
         elif lang == "en":
             return (
@@ -38,7 +38,7 @@ class PromptedVQAGenerator(OperatorABC):
                 "- output_key: Field name for output generated content, default is 'generated_content'\n\n"
                 "Output Parameters:\n"
                 "- Returns output field name for subsequent operator reference\n"
-                "- Adds a new column containing generated answers to the dataframe"
+                "- Keeps all rows and writes an empty answer for empty or missing inputs"
             )
         else:
             return (
@@ -52,15 +52,23 @@ class PromptedVQAGenerator(OperatorABC):
         dataframe = storage.read('dataframe')
         self.logger.info(f"Loading, number of rows: {len(dataframe)}")
 
-        llm_inputs = []
-        for index, row in dataframe.iterrows():
-            raw_content = row.get(self.input_key, '')
-            if raw_content:
-                llm_inputs.append(raw_content)
-        
-        llm_outputs = self.llm_serving.generate_from_input(llm_inputs, self.system_prompt)
-        
-        dataframe[self.output_key] = llm_outputs
+        answers = [""] * len(dataframe)
+        if len(dataframe):
+            # Preserve row positions even when index labels are repeated or non-contiguous.
+            paths = dataframe[self.input_key].reset_index(drop=True).dropna()
+            paths = paths[paths.astype(bool)]
+            if not paths.empty:
+                responses = self.llm_serving.generate_from_input(paths.tolist(), self.system_prompt)
+                if not isinstance(responses, (list, tuple)):
+                    raise TypeError("generate_from_input must return a list or tuple of answers")
+                if len(responses) != len(paths):
+                    raise RuntimeError(
+                        f"Response count mismatch: expected {len(paths)}, got {len(responses)}"
+                    )
+                for position, response in zip(paths.index, responses):
+                    answers[position] = response
+
+        dataframe[self.output_key] = answers
         output_file = storage.write(dataframe)
         self.logger.info(f"Saving to {output_file}")
         self.logger.info("Prompted VQA Generator done")
