@@ -65,7 +65,8 @@ class BatchWrapper(Generic[P, R]):
             self._dummy_storage = _BatchDummyStorage(
                 cache_path=storage.cache_path,
                 file_name_prefix=storage.file_name_prefix,
-                cache_type=storage.cache_type
+                cache_type=storage.cache_type,
+                source_path=getattr(storage, "first_entry_file_name", None),
             )
         else:  # if we don't need to cache each batch result
             self._dummy_storage = _BatchDummyStorage()
