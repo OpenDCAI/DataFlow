@@ -9,11 +9,15 @@ from dataflow.utils.registry import OPERATOR_REGISTRY
 class RemoveImageRefsRefiner(OperatorABC):
     def __init__(self):
         self.logger = get_logger()
+        image_start = r'(?<!\\)!\[\]\(images/'
+        image_ext = r'\.(?i:jpe?g|png|gif|webp|bmp|svg|tiff?|avif)'
+        # 只匹配路径字符、转义括号和单层括号，避免跨过正文或相邻链接。
+        image_path = r'(?:[\w./@+-]|\\[()]|\([\w.-]+\))+'
         self.image_pattern = re.compile(
-            r'!\[\]\(images\/[^()\n]+\)|'  # 完整的图片引用
-            r'!\[\]\(images\/[0-9a-fA-F]+|'  # 被截断的图片引用
-            # 截断后剩下的哈希图片名。限制长度和前一个字符，避免误删链接和普通文件名，如(https://github.com)
-            r'(?<![\w/.-])[0-9a-fA-F]{16,}\.[a-zA-Z]{3,4}\)|'
+            rf'{image_start}{image_path}{image_ext}(?:[ \t]+"[^"\\\r\n]*")?\)|'
+            # 仅在文本首尾清理被切分的哈希图片引用
+            rf'{image_start}[0-9a-fA-F]+\Z|'
+            rf'^[0-9a-fA-F]{{16,}}{image_ext}\)|'
             r'图\s+\d+-\d+：[\u4e00-\u9fa5a-zA-Z0-9]+|'
             r'(?:[一二三四五六七八九十零壹贰叁肆伍陆柒捌玖拾佰仟万亿]+){5,}|'  # 正则6（汉字数字）
             r"u200e|"
