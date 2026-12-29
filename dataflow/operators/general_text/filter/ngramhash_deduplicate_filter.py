@@ -57,14 +57,10 @@ class NgramHashDeduplicateFilter(OperatorABC):
     def _split_chunks(self, text: str) -> list:
         """Split text into n_gram contiguous chunks that cover every character.
 
-        The chunk count is fixed at n_gram, so the chunks cannot all have the same
-        length unless len(text) is a multiple of n_gram. Boundaries are rounded
-        instead of using a single integer chunk size, which would drop the
-        len(text) % n_gram trailing characters and make texts that differ only
-        in their tail look identical. Texts no longer than n_gram become a single
-        chunk so that short texts still hash to something that distinguishes them.
+        Round chunk boundaries to include the tail. Hash the whole text only
+        when it is too short to form n_gram nonempty chunks.
         """
-        if len(text) <= self.n_gram:
+        if len(text) < self.n_gram:
             return [text]
         step = len(text) / self.n_gram
         bounds = [round(i * step) for i in range(self.n_gram + 1)]

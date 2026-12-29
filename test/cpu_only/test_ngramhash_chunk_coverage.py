@@ -67,6 +67,16 @@ def test_texts_shorter_than_n_gram_stay_distinct(ngram):
 
 
 @pytest.mark.cpu
+def test_texts_as_long_as_n_gram_use_the_overlap_threshold():
+    # Against "abc", these rows share three, two and one distinct chunks.
+    texts = ["abc", "abc", "abd", "axy"]
+    storage, _ = _run([{"text": t} for t in texts], n_gram=3, diff_size=2)
+
+    assert storage.result["text"].tolist() == ["abc", "axy"]
+    assert storage.result.index.tolist() == [0, 3]
+
+
+@pytest.mark.cpu
 def test_exact_duplicates_are_still_removed():
     storage, result_keys = _run(
         [{"text": t} for t in ["abcdefghij", "abcdefghij", "abcdefghij"]]
