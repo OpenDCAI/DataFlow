@@ -65,6 +65,18 @@ def test_file_storage_roundtrip_is_whole_file_replace(tmp_path, file_type):
     assert reread["id"].tolist() == [99, 2, 3, 4, 5]
 
 
+@pytest.mark.parametrize("extension", ["xlsx", "XLSX"])
+def test_file_storage_reads_excel_with_default_cache(tmp_path, extension):
+    source = tmp_path / f"source.{extension}"
+    write_source(source, "xlsx")
+    storage = FileStorage(str(source), cache_path=str(tmp_path / "cache")).step()
+
+    rows = storage.read("dict")
+    assert rows == ROWS.to_dict(orient="records")
+    storage.write(rows)
+    assert storage.step().read("dict") == rows
+
+
 @pytest.mark.parametrize(
     "storage_cls", [BatchedFileStorage, StreamBatchedFileStorage]
 )
