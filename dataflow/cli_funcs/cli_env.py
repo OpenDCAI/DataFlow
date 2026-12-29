@@ -1,4 +1,5 @@
 import os
+import shutil
 import torch
 import platform
 from colorama import init, Fore, Style
@@ -75,9 +76,10 @@ def get_env_info():
     except Exception:
         pass
     
-    print(Fore.BLUE + "=" * os.get_terminal_size().columns + Style.RESET_ALL)
+    separator = Fore.BLUE + "=" * shutil.get_terminal_size().columns + Style.RESET_ALL
+    print(separator)
     print("\n" + "\n".join([f"- {key}: {value}" for key, value in info.items()]) + "\n")
-    print(Fore.BLUE + "=" * os.get_terminal_size().columns + Style.RESET_ALL)
+    print(separator)
 
 def cli_env():
     get_env_info()

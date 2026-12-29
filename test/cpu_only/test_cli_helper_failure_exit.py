@@ -86,3 +86,17 @@ def test_helper_exception_remains_nonzero(monkeypatch, _name, args, module_name,
 
     assert result.exit_code != 0
     assert result.output.lower().count("error: boom") == 1
+
+
+def test_env_reports_versions_without_a_terminal(monkeypatch, tmp_path):
+    def no_terminal(*args):
+        raise OSError("not a terminal")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.setattr("os.get_terminal_size", no_terminal)
+
+    result = runner.invoke(app, ["env"])
+
+    assert result.exit_code == 0, result.output
+    assert "Python version:" in result.output
