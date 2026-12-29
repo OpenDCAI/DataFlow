@@ -66,8 +66,8 @@ class PerplexitySampleEvaluator(OperatorABC):
 
     def calculate_perplexity(self, text: str) -> float:
         """ 使用Hugging Face模型计算困惑度 """
-        # Encode the input text
-        inputs = self.tokenizer(text, return_tensors='pt', padding="longest", truncation=True).to(self.device)
+        # Each call scores one text, so tokenizers such as GPT-2 need no pad token.
+        inputs = self.tokenizer(text, return_tensors='pt', truncation=True).to(self.device)
         # Calculate log probability
         with torch.no_grad():
             outputs = self.model(**inputs, labels=inputs['input_ids'])
