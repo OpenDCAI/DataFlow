@@ -6,6 +6,32 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_output_path, _check_source_path
+
+
+def pending_steps(pipeline, resume_step):
+    """Validate pending outputs against every declared pipeline input."""
+    # The input node precedes step 0. Skipping a writer does not unprotect its input.
+    steps = [
+        (step, node)
+        for step, node in enumerate(pipeline.op_nodes_list, start=-1)
+        if step >= resume_step
+    ]
+    sources = {
+        node.storage.first_entry_file_name
+        for node in pipeline.op_nodes_list
+        if isinstance(node.storage, (FileStorage, LazyFileStorage))
+    }
+    for _, node in steps:
+        storage = node.storage
+        if node.op_obj is None or not isinstance(storage, (FileStorage, LazyFileStorage)):
+            continue
+        target = _check_output_path(storage, storage.operator_step + 1)
+        for source in sources:
+            if source != storage.first_entry_file_name:
+                _check_source_path(source, target)
+    return steps
+
 
 def _automatic_checkpoint_path(pipeline, batch_size: int | None) -> Path | None:
     """Return the automatic checkpoint directory for a new local JSONL/CSV run.
@@ -16,9 +42,10 @@ def _automatic_checkpoint_path(pipeline, batch_size: int | None) -> Path | None:
     """
     from dataflow.utils.pipeline_checkpoint import (
         BATCH_CHECKPOINT_FORMATS,
+        MANIFEST_NAME,
         WHOLE_FILE_CHECKPOINT_FORMATS,
     )
-    from dataflow.utils.storage import BatchedFileStorage, FileStorage
+    from dataflow.utils.storage import BatchedFileStorage
 
     if batch_size is not None and (
         not isinstance(batch_size, int)
@@ -52,7 +79,7 @@ def _automatic_checkpoint_path(pipeline, batch_size: int | None) -> Path | None:
         return None
 
     directory = Path(nodes[0].storage.cache_path).resolve() / ".dataflow_checkpoint"
-    manifest = directory / "manifest.json"
+    manifest = directory / MANIFEST_NAME
     output_paths = [
         Path(node.storage._get_cache_file_path(node.storage.operator_step + 1)).resolve()
         for node in nodes
@@ -87,18 +114,19 @@ def run_legacy_pipeline(
     The historical cursor format remains supported for existing callers. New
     crash-safe runs should use ``checkpoint_dir`` and the manifest runner.
     """
-    from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_output_path
-
     if resume_step > 0 and resume_from_last:
         raise ValueError("Cannot set both `resume_step` and `resume_from_last` to True.")
 
     resume_batch = 0
     cache_path = None
     if resume_from_last:
+        from dataflow.utils.pipeline_checkpoint import check_metadata_path
+
         cache_path = Path(
             pipeline.op_nodes_list[1].storage.cache_path,
             f"{pipeline.op_nodes_list[1].storage.file_name_prefix}_last_success_step.txt",
         )
+        check_metadata_path(pipeline, cache_path)
         if not cache_path.exists():
             resume_step = 0
             pipeline.logger.info(
@@ -111,17 +139,7 @@ def run_legacy_pipeline(
                 f"Resuming from last success step {resume_step}, batch step {resume_batch}."
             )
 
-    # The input node precedes step 0. Validate the remaining steps before any writes.
-    pending_steps = [
-        (step, node)
-        for step, node in enumerate(pipeline.op_nodes_list, start=-1)
-        if step >= resume_step
-    ]
-    for _, node in pending_steps:
-        if node.op_obj is not None and isinstance(node.storage, (FileStorage, LazyFileStorage)):
-            _check_output_path(node.storage, node.storage.operator_step + 1)
-
-    for step, node in pending_steps:
+    for step, node in pending_steps(pipeline, resume_step):
         if node.llm_serving is not None:
             if pipeline.active_llm_serving and pipeline.active_llm_serving is not node.llm_serving:
                 pipeline.active_llm_serving.cleanup()

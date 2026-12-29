@@ -12,6 +12,8 @@ from pathlib import Path
 import pandas as pd
 
 
+LOCK_NAME = ".lock"
+MANIFEST_NAME = "manifest.json"
 BATCH_CHECKPOINT_FORMATS = frozenset({"jsonl", "csv"})
 WHOLE_FILE_CHECKPOINT_FORMATS = frozenset(
     {"json", "jsonl", "csv", "parquet", "pickle", "xlsx"}
@@ -57,11 +59,25 @@ def atomic_json(path, value):
             os.unlink(name)
 
 
+def check_metadata_path(pipeline, path):
+    """Check before opening metadata files, including the lock written on Windows."""
+    from dataflow.utils.storage import FileStorage, LazyFileStorage, _check_source_path, _same_file
+
+    for node in pipeline.op_nodes_list:
+        storage = node.storage
+        if not isinstance(storage, (FileStorage, LazyFileStorage)):
+            continue
+        _check_source_path(storage.first_entry_file_name, path)
+        output = storage._get_cache_file_path(storage.operator_step + 1)
+        if _same_file(output, path):
+            raise ValueError("Checkpoint metadata conflicts with a storage output")
+
+
 @contextmanager
 def state_lock(directory):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / ".lock").open("a+") as stream:
+    with (directory / LOCK_NAME).open("a+") as stream:
         if os.name == "nt":
             import msvcrt
             stream.write(" ")
@@ -144,9 +160,8 @@ class PipelineCheckpoint:
         # Different names can still refer to the same file via a hard link.
         if any(path.exists() and path.samefile(source) for path in self.outputs):
             raise ValueError("Checkpoint output must be distinct from the input source")
-        self.path = Path(directory).resolve() / "manifest.json"
-        if self.path in self.outputs or self.path == source:
-            raise ValueError("Checkpoint manifest conflicts with data files")
+        self.path = Path(directory).resolve() / MANIFEST_NAME
+        check_metadata_path(pipeline, self.path)
         self.source = source
         self.source_stat = (source.stat().st_size, source.stat().st_mtime_ns, source.stat().st_ino)
         self.source_digest = file_digest(source)
@@ -298,6 +313,13 @@ def run_checkpointed_pipeline(pipeline, directory, batch_size, config, streaming
     External side effects performed by an operator are outside the checkpoint
     transaction and may be repeated when an uncommitted batch is retried.
     """
+    from dataflow.utils.storage import _same_file
+
+    directory = Path(directory)
+    lock = directory / LOCK_NAME
+    check_metadata_path(pipeline, lock)
+    if _same_file(lock, directory / MANIFEST_NAME):
+        raise ValueError("Checkpoint lock conflicts with the manifest")
     with state_lock(directory):
         checkpoint = PipelineCheckpoint(
             pipeline, directory, batch_size, config, streaming
