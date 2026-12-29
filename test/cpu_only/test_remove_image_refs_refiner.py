@@ -44,14 +44,46 @@ def test_image_references_are_still_removed():
     texts = [
         "See ![](images/a.jpg) the figure",
         "Intro ![](images/3f2a9c0d1e4b.jpg) end",
-        "结论 图 1-2：系统架构",
     ]
 
-    assert refine(texts) == [
-        "See  the figure",
-        "Intro  end",
-        "结论 ",
+    assert refine(texts) == ["See  the figure", "Intro  end"]
+
+
+@pytest.mark.cpu
+def test_only_image_placeholders_are_removed_next_to_captions():
+    texts = [
+        "![](images/a.jpg) 图 1-2：系统架构",
+        "图 1-2：系统架构 ![](images/a.jpg)",
+        "正文\r\n![](images/b.png)\r\n  图 2-3：模型 A 与模型 B\r\n下一行",
     ]
+
+    cleaned = refine(texts)
+    assert cleaned == [
+        " 图 1-2：系统架构",
+        "图 1-2：系统架构 ",
+        "正文\r\n\r\n  图 2-3：模型 A 与模型 B\r\n下一行",
+    ]
+    assert refine(cleaned) == cleaned
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize(
+    "text",
+    [
+        "图 1-2：系统架构",
+        "图 1-2：请分别计算 A 和 B 的和",
+        "结论 图 1-2：系统架构",
+        "如图 1-2：数据逐年增加，详见附录。",
+        "图 1-2：模型架构详见下文。",
+        "[图 1-2：系统架构](guide.md)",
+        "图\n1-2：不同的行",
+        "订单号一二三四五六七",
+        "6 &#247; 3 = 2，甲□乙，U+1F600 😀",
+        "[docs](https://example.org/u200e/file)",
+    ],
+)
+def test_non_image_text_is_preserved(text):
+    assert refine([text]) == [text]
 
 
 @pytest.mark.cpu
