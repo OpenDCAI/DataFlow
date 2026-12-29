@@ -279,25 +279,35 @@ class DatabaseManager:
             )
             return comparison
         
-        # Compare columns
-        if set(result1.columns) != set(result2.columns):
+        # Compare columns. An alias does not change the result, so columns with
+        # other names are matched by position. Rows are dicts, so a repeated name
+        # has already lost a value and cannot be matched that way.
+        names1, names2 = set(result1.columns), set(result2.columns)
+        by_position = names1 != names2
+        if by_position and not (
+            len(names1) == len(result1.columns) == len(result2.columns) == len(names2)
+        ):
             comparison['differences'].append(
                 f'Column mismatch: {result1.columns} vs {result2.columns}'
             )
             return comparison
         
-        # Compare data - use a simpler approach that avoids None comparison issues
-        def normalize_row(row):
-            """Normalize row data, converting None to empty string to avoid comparison issues"""
+        # Compare data. NULL is not an empty string, so it stays None
+        def normalize_row(row, columns):
+            """Normalize row data to sorted pairs of a column and its value as text, or None"""
             normalized_items = []
-            for k, v in row.items():
-                # Convert None to empty string to avoid comparison issues
-                normalized_value = "" if v is None else str(v)
+            items = enumerate(row[c] for c in columns) if by_position else row.items()
+            for k, v in items:
+                normalized_value = None if v is None else str(v)
                 normalized_items.append((k, normalized_value))
             return tuple(sorted(normalized_items))
         
-        data1 = sorted([normalize_row(row) for row in result1.data])
-        data2 = sorted([normalize_row(row) for row in result2.data])
+        def sort_key(row):
+            """None cannot be compared with text, so it is ordered by a flag"""
+            return [(k, v is not None, v or "") for k, v in row]
+        
+        data1 = sorted([normalize_row(row, result1.columns) for row in result1.data], key=sort_key)
+        data2 = sorted([normalize_row(row, result2.columns) for row in result2.data], key=sort_key)
         
         if data1 == data2:
             comparison['equal'] = True
