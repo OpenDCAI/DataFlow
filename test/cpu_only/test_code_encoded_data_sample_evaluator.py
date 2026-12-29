@@ -27,10 +27,20 @@ def test_hex_bytes_are_detected(text):
     assert scores["CodeEncodedDataScore"] == 0.0
 
 
+@pytest.mark.parametrize("byte, separator", [("0x12", ", "), ("0X12", ", "), (r"\x12", ""), ("af", " ")])
+def test_eight_unambiguous_hex_bytes_are_enough(byte, separator):
+    scores = CodeEncodedDataSampleEvaluator()._score_func(separator.join([byte] * 8))
+
+    assert scores["CodeEncodedDataHexRatio"] == 1.0
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "0x12, 0x34, 0x56",
+        "ages = [18, 19, 20, 21, 22, 23, 24, 25]",
+        "10,11,12,13,14,15,16,17",
+        "10 11 12 13 14 15 16 17",
         "colors = [100, 200, 300, 400, 500, 600, 700, 800, 900]",
         "def add(a, b):\n    return a + b\n",
     ],

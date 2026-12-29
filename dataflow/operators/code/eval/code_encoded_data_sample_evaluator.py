@@ -75,10 +75,10 @@ class CodeEncodedDataSampleEvaluator(OperatorABC):
         else:
             text = sample.get('text', '')
         
-        # Compile regular expressions for different data patterns
+        hex_bytes = re.compile(r"(?:(?:\b(?:0[xX])?|\\x)[0-9a-fA-F]{2}\b\s*(?:,\s*)?){8,}")
         patterns = [
             re.compile(r"[a-zA-Z0-9+/=\n]{64,}"),  # Base64
-            re.compile(r"(?:\b(?:0x|\\x)?[0-9a-fA-F]{2}(?:\s*,\s*|\b\s*)){8,}"),  # Hex
+            hex_bytes,
             re.compile(r"(?:\\u[0-9a-fA-F]{4}){8,}")  # Unicode
         ]
         
@@ -90,8 +90,10 @@ class CodeEncodedDataSampleEvaluator(OperatorABC):
         for i, pattern in enumerate(patterns):
             total_match_len = 0
             for match in pattern.finditer(text):
-                match_len = len(match.group())
-                total_match_len += match_len
+                # Without a prefix or A-F, byte pairs could be ordinary decimal values.
+                if pattern is hex_bytes and not re.search(r"[xXa-fA-F]", match.group()):
+                    continue
+                total_match_len += len(match.group())
             
             ratio = total_match_len / max(1, len(text))
             
