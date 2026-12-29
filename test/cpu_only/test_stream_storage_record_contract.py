@@ -20,6 +20,9 @@ def write_source(path, frame):
     elif extension == ".parquet":
         pytest.importorskip("pyarrow")
         frame.to_parquet(path, index=False)
+    elif extension == ".xlsx":
+        pytest.importorskip("openpyxl")
+        frame.to_excel(path, index=False)
     elif extension == ".jsonl":
         frame.to_json(path, orient="records", lines=True)
     else:
@@ -32,7 +35,7 @@ def storage_for(path, tmp_path):
     ).step()
 
 
-@pytest.mark.parametrize("extension", ["json", "pickle", "parquet", "csv", "jsonl"])
+@pytest.mark.parametrize("extension", ["json", "pickle", "parquet", "csv", "jsonl", "xlsx"])
 @pytest.mark.parametrize("uppercase", [False, True], ids=["lowercase", "uppercase"])
 def test_batches_headers_and_counts_describe_the_same_records(tmp_path, extension, uppercase):
     frame = pd.DataFrame({"value": [1, 2, 3], "text": ["one", "two", "three"]})
@@ -216,7 +219,7 @@ class StreamRecordsPipeline(StreamBatchedPipelineABC):
         self.scale.run(self.storage.step(), input_key=self.input_key, output_key="result")
 
 
-@pytest.mark.parametrize("extension", ["json", "pickle", "parquet", "jsonl"])
+@pytest.mark.parametrize("extension", ["json", "pickle", "parquet", "jsonl", "xlsx"])
 def test_compiled_stream_pipeline_accepts_source(tmp_path, extension):
     source = tmp_path / f"source.{extension}"
     write_source(source, pd.DataFrame({"value": [1, 2, 3]}))

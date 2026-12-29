@@ -607,7 +607,7 @@ class FileStorage(DataFlowStorage):
                 return pd.read_parquet(file_path)
             elif file_type == "pickle":
                 return pd.read_pickle(file_path)
-            elif self.cache_type == "xlsx":
+            elif file_type.lower() == "xlsx":
                 return pd.read_excel(file_path)
             else:
                 raise ValueError(f"Unsupported file type: {file_type}")
@@ -1143,6 +1143,8 @@ class StreamBatchedFileStorage(BatchedFileStorage):
         try:
             if ext == "csv":
                 return pd.read_csv(file_path, nrows=0).columns.tolist()
+            elif ext == "xlsx":
+                return pd.read_excel(file_path, nrows=0).columns.tolist()
             
             elif ext == "jsonl":
                 with open(file_path, 'r', encoding='utf-8') as f:
@@ -1248,8 +1250,8 @@ class StreamBatchedFileStorage(BatchedFileStorage):
         """
         Yield DataFrame batches, materializing fallback formats before slicing.
 
-        JSONL and CSV use chunked readers. JSON, Parquet and Pickle retain the
-        inherited full-file loader, but still expose batches of at most batch_size.
+        JSONL and CSV use chunked readers. JSON, Parquet, Pickle and XLSX are
+        read in full and sliced into batches of at most batch_size rows.
         """
         if (
             not isinstance(self.batch_size, int)
