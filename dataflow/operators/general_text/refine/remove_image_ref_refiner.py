@@ -17,13 +17,7 @@ class RemoveImageRefsRefiner(OperatorABC):
             rf'{image_start}{image_path}{image_ext}(?:[ \t]+"[^"\\\r\n]*")?\)|'
             # 仅在文本首尾清理被切分的哈希图片引用
             rf'{image_start}[0-9a-fA-F]+\Z|'
-            rf'^[0-9a-fA-F]{{16,}}{image_ext}\)|'
-            r'图\s+\d+-\d+：[\u4e00-\u9fa5a-zA-Z0-9]+|'
-            r'(?:[一二三四五六七八九十零壹贰叁肆伍陆柒捌玖拾佰仟万亿]+){5,}|'  # 正则6（汉字数字）
-            r"u200e|"
-            r"&#247;|\? :|"
-            r"[�□]|\{\/U\}|"
-            r"U\+26[0-F][0-D]|U\+273[3-4]|U\+1F[3-6][0-4][0-F]|U\+1F6[8-F][0-F]"
+            rf'^[0-9a-fA-F]{{16,}}{image_ext}\)'
         )
         self.logger.info(f"Initializing {self.__class__.__name__} ...")
 
@@ -31,8 +25,7 @@ class RemoveImageRefsRefiner(OperatorABC):
     def get_desc(lang: str = "zh"):
         if lang == "zh":
             return (
-                "该算子用于去除文本中的图片引用格式，包括Markdown图片链接、图片编号、特殊符号组合等图像引用模式。\n"
-                "通过多模式正则表达式匹配，识别并移除多种图片引用格式。\n"
+                "移除本地 Markdown 图片占位符和哈希图片引用残片，保留图注和正文中的图号。\n"
                 "输入参数：\n"
                 "- 无初始化参数\n"
                 "运行参数：\n"
@@ -43,8 +36,7 @@ class RemoveImageRefsRefiner(OperatorABC):
             )
         elif lang == "en":
             return (
-                "This operator removes image reference formats from text, including Markdown image links, image numbers, special symbol combinations and other image reference patterns.\n"
-                "Identifies and removes multiple image reference formats through multi-pattern regular expression matching.\n"
+                "Removes local Markdown image placeholders and truncated hash-based image references. Preserves captions and figure numbers.\n"
                 "Input Parameters:\n"
                 "- No initialization parameters\n"
                 "Runtime Parameters:\n"
@@ -65,7 +57,6 @@ class RemoveImageRefsRefiner(OperatorABC):
         for item in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
             modified = False
             original_text = item
-            # 移除所有图片引用格式[1,2](@ref)
             cleaned_text = self.image_pattern.sub('', original_text)
             
             if original_text != cleaned_text:
