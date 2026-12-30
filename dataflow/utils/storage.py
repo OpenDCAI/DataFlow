@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 import atexit
 import signal
 import tempfile
@@ -44,17 +45,18 @@ def _check_output_path(storage, step):
     return target
 
 
+def _same_file(first, second):
+    """Compare resolved paths and also detect hard links to existing files."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    return first == second or (first.exists() and second.exists() and first.samefile(second))
+
+
 def _check_source_path(source, target):
     if source is None:
         return
     source = os.fspath(source)
-    if source and not source.startswith(("hf:", "ms:")):
-        same_path = os.path.realpath(source) == os.path.realpath(target)
-        if same_path or (
-            os.path.exists(source) and os.path.exists(target)
-            and os.path.samefile(source, target)
-        ):
-            raise ValueError("Storage output must be distinct from the input source")
+    if source and not source.startswith(("hf:", "ms:")) and _same_file(source, target):
+        raise ValueError("Storage output must be distinct from the input source")
 
 
 class DataFlowStorage(ABC):

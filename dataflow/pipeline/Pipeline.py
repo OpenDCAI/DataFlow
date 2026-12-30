@@ -521,12 +521,9 @@ class PipelineABC(ABC):
         """
             resume_step (int): resume inference from this step
         """
-        # for loop for each op and its `storage` status
-        for idx, op_node in enumerate(self.op_nodes_list):
-            # resume from a expected step
-            if idx - 1 < resume_step: # minus one since INPUT-DATA Node
-                continue
+        from dataflow.utils.pipeline_runner import pending_steps
 
+        for _, op_node in pending_steps(self, resume_step):
             self.logger.debug(f"Ready to run {op_node}, with serving={op_node.llm_serving}, active_llm_serving={self.active_llm_serving}")
             if op_node.llm_serving != None:
                 if self.active_llm_serving and self.active_llm_serving is not op_node.llm_serving:
