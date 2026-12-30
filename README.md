@@ -233,6 +233,13 @@ llm_serving = APILLMServing_request(
     api_url="https://api.openai.com/v1/chat/completions",
 )
 
+# Any service with an OpenAI-compatible chat completions API works the same way.
+# For MartLLM, for example:
+# llm_serving = APILLMServing_request(
+#     api_url="https://api.martllm.com/v1/chat/completions",
+#     model_name="deepseek/deepseek-v3.2",
+# )
+
 prompted_generator = PromptedGenerator(
     llm_serving=llm_serving,  # pre-configured LLM backend
     system_prompt="Please solve this math problem."
