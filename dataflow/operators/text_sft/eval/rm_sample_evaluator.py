@@ -56,12 +56,9 @@ class RMSampleEvaluator(OperatorABC):
         inputs = self.tokenizer(input_texts, output_texts, return_tensors='pt', padding=True, truncation=True).to(self.device)
         self.logger.info(f"Evaluating {self.score_name}...")
         with torch.no_grad():
-            logits = self.rank_model(**inputs).logits.cpu().detach().numpy()
-        scores = logits.squeeze() 
-        if scores.ndim == 0:  
-            scores = [float(scores)]
+            scores = self.rank_model(**inputs).logits.squeeze(-1).tolist()
         self.logger.info("Evaluation complete!")
-        return scores.tolist() 
+        return scores
 
     def run(self, storage: DataFlowStorage, input_instruction_key: str = 'instruction', input_output_key: str = 'output', output_key: str = 'RMScore'):
         dataframe = storage.read("dataframe")
