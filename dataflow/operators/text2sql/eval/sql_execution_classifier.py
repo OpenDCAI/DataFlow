@@ -127,6 +127,13 @@ class SQLExecutionClassifier(OperatorABC):
                 ]
             }
 
+        # Questions whose gold SQL ran for at least one reply.
+        gold_ran = {
+            sql_mapping[batch_idx]['original_idx']
+            for batch_idx, comparison_result in enumerate(batch_results)
+            if comparison_result['result2_success']
+        }
+
         for batch_idx, comparison_result in enumerate(batch_results):
             original_idx = sql_mapping[batch_idx]['original_idx']
             sql_idx = sql_mapping[batch_idx]['sql_idx']
@@ -146,7 +153,9 @@ class SQLExecutionClassifier(OperatorABC):
                     error_msg += f"Predicted SQL failed; "
                 if not comparison_result['result2_success']:
                     error_msg += f"Ground truth SQL failed"
-                    results[original_idx]['cnt_gold_failed'] += 1
+                    # A reply without SQL is wrong whether or not the gold SQL ran this time.
+                    if sql_mapping[batch_idx]['sql'] or original_idx not in gold_ran:
+                        results[original_idx]['cnt_gold_failed'] += 1
                 results[original_idx]['results'][sql_idx] = {
                     'res': 0,
                     'sql': sql_mapping[batch_idx]['sql'],

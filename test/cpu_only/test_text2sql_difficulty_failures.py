@@ -82,15 +82,49 @@ def test_failed_requests_are_not_wrong_answers(database_manager, replies, label)
 @pytest.mark.parametrize("replies", [
     pytest.param([RIGHT] * 10, id="all-replies"),
     pytest.param([RIGHT] * 5 + [FAILED] * 5, id="some-failed-requests"),
+    pytest.param([RIGHT] * 9 + [NO_SQL], id="one-reply-without-sql"),
 ])
 def test_failing_gold_sql_is_a_gold_error(database_manager, replies):
     assert difficulties(database_manager, [(BROKEN_GOLD, replies)]) == ["gold error"]
 
 
-def test_missing_database_is_a_gold_error(tmp_path):
+@pytest.mark.parametrize("last_reply, label", [
+    pytest.param(NO_SQL, "medium", id="reply-without-sql"),
+    pytest.param("", "medium", id="empty-reply"),
+    pytest.param(RIGHT, "gold error", id="right-could-be-easy"),
+    pytest.param(BROKEN, "gold error", id="both-failed-could-be-easy"),
+])
+def test_gold_sql_that_fails_only_for_the_last_reply(database_manager, monkeypatch, last_reply, label):
+    compare = database_manager.batch_compare_queries
+
+    def gold_fails_last(comparisons):
+        results = compare(comparisons)
+        results[-1].update(result2_success=False, equal=False)
+        return results
+
+    monkeypatch.setattr(database_manager, "batch_compare_queries", gold_fails_last)
+
+    assert difficulties(database_manager, [(GOLD, [RIGHT] * 9 + [last_reply])]) == [label]
+
+
+@pytest.mark.parametrize("replies", [
+    pytest.param([RIGHT] * 10, id="all-replies"),
+    pytest.param([RIGHT] * 9 + [NO_SQL], id="one-reply-without-sql"),
+    pytest.param([NO_SQL] * 10, id="no-reply-has-sql"),
+])
+def test_missing_database_is_a_gold_error(tmp_path, replies):
     database_manager = DatabaseManager(db_type="sqlite", config={"root_path": str(tmp_path)})
 
-    assert difficulties(database_manager, [(GOLD, [RIGHT] * 10)]) == ["gold error"]
+    assert difficulties(database_manager, [(GOLD, replies)]) == ["gold error"]
+
+
+def test_failed_batch_is_a_gold_error(database_manager, monkeypatch):
+    def fail(comparisons):
+        raise RuntimeError("no connection")
+
+    monkeypatch.setattr(database_manager, "batch_compare_queries", fail)
+
+    assert difficulties(database_manager, [(GOLD, [RIGHT] * 9 + [NO_SQL])]) == ["gold error"]
 
 
 def test_failures_stay_with_their_question(database_manager):
