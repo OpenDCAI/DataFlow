@@ -47,7 +47,8 @@ class SQLExecutionClassifier(OperatorABC):
                 "- input_sql_key: 输入SQL列名\n"
                 "- input_prompt_key: 输入prompt列名\n\n"
                 "输出参数：\n"
-                "- output_difficulty_key: 输出难度列名"
+                "- output_difficulty_key: 输出难度列名。模型请求失败或标准SQL执行失败、且可能影响难度时，"
+                "分别记为 'response error' 和 'gold error'"
             )
         elif lang == "en":
             return (
@@ -57,7 +58,8 @@ class SQLExecutionClassifier(OperatorABC):
                 "- input_sql_key: The name of the input SQL column\n"
                 "- input_prompt_key: The name of the input prompt column\n\n"
                 "Output parameters:\n"
-                "- output_difficulty_key: The name of the output difficulty column"
+                "- output_difficulty_key: The name of the output difficulty column. It holds 'response error' or "
+                "'gold error' if failed model requests or a failing gold SQL leave the difficulty open"
             )
         else:
             return "SQL execution difficulty evaluator for Text2SQL tasks."
@@ -88,6 +90,8 @@ class SQLExecutionClassifier(OperatorABC):
         comparison_idx = 0
         for i, (predicted_sqls, ground_truth, db_id, idx) in enumerate(zip(predicted_sqls_list, ground_truth_list, db_ids, idxs)):
             for j, predicted_sql in enumerate(predicted_sqls):
+                if predicted_sql is None:  # The model request failed, so there is no SQL to run.
+                    continue
                 comparison = (db_id, predicted_sql, ground_truth)
                 comparisons.append(comparison)
                 sql_mapping[comparison_idx] = {
@@ -115,8 +119,20 @@ class SQLExecutionClassifier(OperatorABC):
             results[i] = {
                 "idx": idx,
                 "cnt_true": 0,
-                "results": [None] * len(predicted_sqls)
+                "cnt_no_response": sum(sql is None for sql in predicted_sqls),
+                "cnt_gold_failed": 0,
+                "results": [
+                    {'res': 0, 'sql': None, 'error': 'No response from the model'} if sql is None else None
+                    for sql in predicted_sqls
+                ]
             }
+
+        # Questions whose gold SQL ran for at least one reply.
+        gold_ran = {
+            sql_mapping[batch_idx]['original_idx']
+            for batch_idx, comparison_result in enumerate(batch_results)
+            if comparison_result['result2_success']
+        }
 
         for batch_idx, comparison_result in enumerate(batch_results):
             original_idx = sql_mapping[batch_idx]['original_idx']
@@ -137,6 +153,9 @@ class SQLExecutionClassifier(OperatorABC):
                     error_msg += f"Predicted SQL failed; "
                 if not comparison_result['result2_success']:
                     error_msg += f"Ground truth SQL failed"
+                    # A reply without SQL is wrong whether or not the gold SQL ran this time.
+                    if sql_mapping[batch_idx]['sql'] or original_idx not in gold_ran:
+                        results[original_idx]['cnt_gold_failed'] += 1
                 results[original_idx]['results'][sql_idx] = {
                     'res': 0,
                     'sql': sql_mapping[batch_idx]['sql'],
@@ -204,7 +223,7 @@ class SQLExecutionClassifier(OperatorABC):
                     for idx in batch_idxs:
                         exec_result.append({
                             "idx": idx,
-                            "cnt_true": 0,
+                            "cnt_true": -1,
                             "results": []
                         })
                     # pbar.update(batch_size)
@@ -229,9 +248,18 @@ class SQLExecutionClassifier(OperatorABC):
         stats = [f"{difficulty.title()}: {counts.get(difficulty, 0)}" for difficulty in ['easy', 'medium', 'hard', 'extra']]
         self.logger.info(", ".join(stats))
 
-    def classify_difficulty(self, score):
+    def classify_difficulty(self, score, no_response=0, gold_failed=0):
+        """
+        Label a question by its number of right SQLs.
+
+        Replies that could not be checked are not wrong answers. If they could move the
+        question to another label, name what went wrong instead of guessing.
+        """
         if score == -1:
             return "gold error"
+        unchecked = no_response + gold_failed
+        if unchecked and self.classify_difficulty(score) != self.classify_difficulty(score + unchecked):
+            return "gold error" if gold_failed else "response error"
         thresholds = self.difficulty_config['thresholds']
         labels = self.difficulty_config['labels']
 
@@ -268,7 +296,9 @@ class SQLExecutionClassifier(OperatorABC):
             question_responses = responses[start_idx:end_idx]
             parsed_sqls = []
             for response in question_responses:
-                if response:
+                if response is None:
+                    parsed_sqls.append(None)
+                elif response:
                     # Calling the static method correctly now
                     parsed_sql = SQLExecutionClassifier.parse_response(response)
                     parsed_sqls.append(parsed_sql)
@@ -276,6 +306,10 @@ class SQLExecutionClassifier(OperatorABC):
                     parsed_sqls.append("")
 
             data[self.output_predicted_sqls_key] = parsed_sqls
+
+        no_response = sum(sql is None for data in datas for sql in data[self.output_predicted_sqls_key])
+        if no_response:
+            self.logger.warning(f"{no_response} of {len(prompts)} model requests returned no response")
 
         exec_result = self.run_sqls_parallel(datas, self.database_manager,
                                             num_cpus=os.cpu_count(),
@@ -286,7 +320,9 @@ class SQLExecutionClassifier(OperatorABC):
             if execres is not None:
                 idx = execres["idx"]
                 cnt_true = execres["cnt_true"]
-                datas[idx][self.output_difficulty_key] = self.classify_difficulty(cnt_true)
+                datas[idx][self.output_difficulty_key] = self.classify_difficulty(
+                    cnt_true, execres.get("cnt_no_response", 0), execres.get("cnt_gold_failed", 0)
+                )
                 datas[idx][self.output_cnt_true_key] = cnt_true
 
         for data in datas:
@@ -300,7 +336,7 @@ class SQLExecutionClassifier(OperatorABC):
         if self.output_difficulty_key in dataframe.columns:
             difficulty_counts = dataframe[self.output_difficulty_key].value_counts()
             self.logger.info("\nDifficulty Distribution:")
-            for difficulty in ['easy', 'medium', 'hard', 'extra', 'gold error']:
+            for difficulty in ['easy', 'medium', 'hard', 'extra', 'gold error', 'response error']:
                 count = difficulty_counts.get(difficulty, 0)
                 dataframe_len = len(dataframe) if dataframe is not None else 0
                 if dataframe_len > 0:
