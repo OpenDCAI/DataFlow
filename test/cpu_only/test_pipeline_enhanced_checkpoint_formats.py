@@ -117,6 +117,40 @@ def test_default_resume_is_transactional_for_jsonl_and_csv(
     )
 
 
+def _run_streaming_csv(source, crash=None):
+    pipeline = StreamFormatPipeline(source, source.parent, "csv", crash=crash)
+    pipeline.compile()
+    pipeline.forward(batch_size=1)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_streaming_csv_aligns_json_keys_with_the_header(tmp_path, restart):
+    source = tmp_path / "source.jsonl"
+    source.write_text('{"id":1,"value":100}\n{"value":200,"id":2}\n{"value":300}\n', encoding="utf-8")
+    if restart:
+        with pytest.raises(RuntimeError, match="injected before write"):
+            _run_streaming_csv(source, crash=(1, "before"))
+
+    _run_streaming_csv(source)
+    output = tmp_path / "cache" / "dataflow_cache_step_step1.csv"
+    assert output.read_text(encoding="utf-8").splitlines() == [
+        "id,value,result", "1,100,200", "2,200,400", ",300,600"
+    ]
+
+
+def test_streaming_csv_rejects_new_columns_before_appending(tmp_path):
+    source = tmp_path / "source.jsonl"
+    source.write_text('{"value":100}\n{"value":200,"extra":2}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="CSV header.*extra"):
+        _run_streaming_csv(source)
+
+    output = tmp_path / "cache" / "dataflow_cache_step_step1.csv"
+    assert output.read_text(encoding="utf-8") == "value,result\n100,200\n"
+    manifest = tmp_path / "cache" / ".dataflow_checkpoint" / "manifest.json"
+    state = json.loads(manifest.read_text(encoding="utf-8"))
+    assert (state["step"], state["batch"]) == (0, 1)
+
+
 def test_manifest_created_by_583_is_migrated(tmp_path):
     source = tmp_path / "source.jsonl"
     _write_source(source, "jsonl")

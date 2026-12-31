@@ -1,5 +1,7 @@
 """Verify file-format read/write and batch append contracts."""
 
+import csv
+
 import pandas as pd
 import pytest
 
@@ -104,6 +106,42 @@ def test_batched_storage_appends_jsonl_and_csv_batches(
         output, cache_path=str(tmp_path / "reread"), cache_type=file_type
     ).step().read("dataframe")
     assert reread["id"].tolist() == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("storage_cls", [BatchedFileStorage, StreamBatchedFileStorage])
+def test_csv_append_aligns_columns_and_preserves_empty_records(tmp_path, storage_cls):
+    storage = storage_cls("", str(tmp_path), "p", "csv").step()
+    name = 'text, "quoted"\nfield'
+    batches = [[{1: "first", name: "a"}], [{name: "b", 1: "second"}], [{}], []]
+    for step, batch in enumerate(batches):
+        storage.batch_step = step
+        storage.write(batch)
+
+    with (tmp_path / "p_step1.csv").open(encoding="utf-8", newline="") as stream:
+        assert list(csv.reader(stream)) == [
+            ["1", name], ["first", "a"], ["second", "b"], ["", ""]
+        ]
+
+
+@pytest.mark.parametrize("storage_cls", [BatchedFileStorage, StreamBatchedFileStorage])
+def test_csv_append_rejects_ambiguous_column_names(tmp_path, storage_cls):
+    storage = storage_cls("", str(tmp_path), "p", "csv").step()
+    storage.write([{1: "original"}])
+    storage.batch_step = 1
+    with pytest.raises(ValueError, match="unique"):
+        storage.write([{1: "a", "1": "b"}])
+    assert (tmp_path / "p_step1.csv").read_text(encoding="utf-8") == "1\noriginal\n"
+
+
+def test_empty_csv_append_is_a_noop(tmp_path):
+    storage = BatchedFileStorage("", str(tmp_path), "p", "csv").step()
+    storage.batch_step = 1
+    output = tmp_path / "p_step1.csv"
+    storage.write([])
+    assert not output.exists()
+    output.write_bytes(b"id\n1\n")
+    storage.write(pd.DataFrame(columns=[1, "1"]))
+    assert output.read_bytes() == b"id\n1\n"
 
 
 @pytest.mark.parametrize(
