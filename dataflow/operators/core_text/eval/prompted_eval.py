@@ -11,10 +11,13 @@ class PromptedEvaluator(OperatorABC):
     '''
     Answer Generator is a class that generates answers for given questions.
     '''
-    def __init__(self, llm_serving: LLMServingABC, system_prompt: str = "Please evaluate the quality of this data on a scale from 1 to 5."):
+    def __init__(self, llm_serving: LLMServingABC, system_prompt: str = "Please evaluate the quality of this data on a scale from 1 to 5.", min_score: int = 1, max_score: int = 5):
         self.logger = get_logger()
         self.llm_serving = llm_serving
         self.system_prompt = system_prompt
+        # Valid score range for the scale the system_prompt asks for.
+        self.min_score = min_score
+        self.max_score = max_score
     
     @staticmethod
     def get_desc(lang: str = "zh"):
@@ -26,6 +29,7 @@ class PromptedEvaluator(OperatorABC):
                 "输入参数：\n"
                 "- llm_serving：LLM 服务对象，需实现 LLMServingABC 接口。\n"
                 "- system_prompt：系统提示词（默认：'Please evaluate the quality of this data on a scale from 1 to 5.'）。\n"
+                "- min_score / max_score：有效分数范围（默认 1–5），超出范围或无法解析的输出记为 0。\n"
                 "- input_key：输入文本所在列名（默认：'raw_content'）。\n"
                 "- output_key：评分结果写入的列名（默认：'eval'）。\n"
                 "输出：\n"
@@ -39,6 +43,7 @@ class PromptedEvaluator(OperatorABC):
                 "Input Parameters:\n"
                 "- llm_serving: LLM serving object implementing LLMServingABC.\n"
                 "- system_prompt: system prompt (default: 'Please evaluate the quality of this data on a scale from 1 to 5.').\n"
+                "- min_score / max_score: valid score range (default 1–5); outputs outside it or without a number score 0.\n"
                 "- input_key: column name containing input text (default: 'raw_content').\n"
                 "- output_key: column name to store scores (default: 'eval').\n"
                 "Output:\n"
@@ -50,7 +55,7 @@ class PromptedEvaluator(OperatorABC):
     def _parse_scores(self, outputs: list[str]) -> list[int]:
         """
         将模型输出的分数字符串转为整数。
-        - 成功提取到 1–5 范围内的分数 → 返回该分数
+        - 成功提取到 [min_score, max_score] 范围内的分数 → 返回该分数
         - 提取失败或不合法 → 返回 0
         """
         results = []
@@ -67,7 +72,7 @@ class PromptedEvaluator(OperatorABC):
                 match = re.search(r"\d+", text)
                 if match:
                     val = int(match.group())
-                    if 1 <= val <= 5:
+                    if self.min_score <= val <= self.max_score:
                         score = val
                 # 否则默认 0
             except Exception:

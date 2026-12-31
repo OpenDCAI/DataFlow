@@ -15,7 +15,9 @@ class PromptedFilter(OperatorABC):
     def __init__(self, llm_serving: LLMServingABC, system_prompt: str = "Please evaluate the quality of this data on a scale from 1 to 5.", min_score = 1, max_score = 5):
         self.logger = get_logger()
         self.llm_serving = llm_serving
-        self.prompted_evaluator = PromptedEvaluator(llm_serving, system_prompt)
+        # Scores outside [min_score, max_score] are dropped either way, so parse
+        # with the same range instead of the evaluator's 1-5 default.
+        self.prompted_evaluator = PromptedEvaluator(llm_serving, system_prompt, min_score=min_score, max_score=max_score)
         self.min_score = min_score
         self.max_score = max_score
 
