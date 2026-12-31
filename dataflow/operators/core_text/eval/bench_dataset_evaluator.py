@@ -36,6 +36,7 @@ class BenchDatasetEvaluator(OperatorABC):
         self.eval_result_path = eval_result_path
         self.compare_method = compare_method
         self.empty_responses_count = 0
+        self.skipped_count = 0  # rows that could not be graded
 
         if compare_method == "match":
             self.compare = self.math_verify_compare
@@ -118,7 +119,8 @@ class BenchDatasetEvaluator(OperatorABC):
 
     def statistic(self, file_name_prefix: str, dataframe: pd.DataFrame, compare_method: str):
         total_samples = len(dataframe)
-        valid_samples = len(dataframe) - self.empty_responses_count
+        # A skipped row has no verdict, so it is not a wrong answer.
+        valid_samples = total_samples - self.empty_responses_count - self.skipped_count
         matched_samples = sum(dataframe['answer_match_result'])
         accuracy = matched_samples / valid_samples if valid_samples > 0 else 0
 
@@ -129,6 +131,7 @@ class BenchDatasetEvaluator(OperatorABC):
             "matched_samples": matched_samples,
             "accuracy": float(accuracy),
             "empty_responses_count": self.empty_responses_count,
+            "skipped_count": self.skipped_count,
             "compare_method": compare_method
         }
 
@@ -173,7 +176,7 @@ class BenchDatasetEvaluator(OperatorABC):
 
             empty_reference_mask = dataframe[input_gt_answer_key].isna() | (dataframe[input_gt_answer_key] == '')
             valid_rows = dataframe[~empty_reference_mask]
-            skipped_count = len(dataframe[empty_reference_mask])
+            self.skipped_count = int(empty_reference_mask.sum())
 
             if len(valid_rows) == 0:
                 self.logger.warning("No valid reference answers found. All samples skipped.")
