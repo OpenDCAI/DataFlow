@@ -40,6 +40,7 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
         self.eval_result_path = eval_result_path
         self.compare_method = compare_method
         self.empty_responses_count = 0  # 添加空响应计数器
+        self.skipped_count = 0  # rows that could not be graded
         self.keep_all_samples = keep_all_samples
         self.support_subquestions = support_subquestions
         
@@ -121,6 +122,9 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
                     elif resp.lower() == "empty":
                         continue  # 不计入总数
                     
+            if total_num == 0:
+                # The judge had nothing to compare in any sub-question.
+                self.skipped_count += 1
             return f"{correct_num}/{total_num}"
             
     @staticmethod
@@ -167,7 +171,8 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
             
     def statistic(self, file_name_prefix: str, dataframe: pd.DataFrame, compare_method: Literal["match", "semantic"]):
         total_samples = len(dataframe)
-        valid_samples = len(dataframe) - self.empty_responses_count
+        # A skipped row has no verdict, so it is not a wrong answer.
+        valid_samples = total_samples - self.empty_responses_count - self.skipped_count
         matched_samples = sum(dataframe['answer_match_result'])
         accuracy = matched_samples / valid_samples if valid_samples > 0 else 0
         
@@ -179,6 +184,7 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
             "matched_samples": matched_samples,
             "accuracy": float(accuracy),  # 确保可以被JSON序列化
             "empty_responses_count": self.empty_responses_count,
+            "skipped_count": self.skipped_count,
             "compare_method": compare_method
         }
         
@@ -324,6 +330,7 @@ class BenchDatasetEvaluatorQuestion(OperatorABC):
                 f"expected {len(inputs)}, got {response_count}."
             )
 
+        self.skipped_count = skipped_count
         results = [self.ResolveResponse(response) for response in responses]
         self._apply_semantic_results(dataframe, valid_rows, responses, results)
         storage.write(dataframe)
