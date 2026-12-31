@@ -73,6 +73,9 @@ class RemoveEmoticonsRefiner(OperatorABC):
         self.logger.info(f"Running {self.__class__.__name__} with input_key = {self.input_key}...")
         refined_data = []
         for text in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
+            if not isinstance(text, str):
+                refined_data.append(text)
+                continue
             refined = _EMOTICON_PATTERN.sub("", text)
             if refined != text:
                 self.logger.debug(f"Modified text for key '{self.input_key}': {text[:30]}... -> {refined[:30]}...")

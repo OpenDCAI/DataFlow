@@ -43,6 +43,9 @@ class LowercaseRefiner(OperatorABC):
         numbers = 0
         refined_data = []
         for item in tqdm(dataframe[self.input_key], desc=f"Implementing {self.__class__.__name__}"):
+            if not isinstance(item, str):
+                refined_data.append(item)
+                continue
             modified = False  
             original_text = item
             lower_text = original_text.lower()

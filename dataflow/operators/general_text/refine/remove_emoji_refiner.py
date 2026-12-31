@@ -61,6 +61,9 @@ class RemoveEmojiRefiner(OperatorABC):
         self.logger.info(f"Running {self.__class__.__name__} with input_key = {input_key}...")
 
         for item in tqdm(dataframe[input_key], desc=f"Implementing {self.refiner_name}"):
+            if not isinstance(item, str):
+                refined_data.append(item)
+                continue
             modified = False
             original_text = item
             no_emoji_text = self.emoji_pattern.sub(r'', original_text)
