@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 import atexit
+import csv
 import signal
 import tempfile
 import weakref
@@ -44,17 +46,18 @@ def _check_output_path(storage, step):
     return target
 
 
+def _same_file(first, second):
+    """Compare resolved paths and also detect hard links to existing files."""
+    first, second = Path(first).resolve(), Path(second).resolve()
+    return first == second or (first.exists() and second.exists() and first.samefile(second))
+
+
 def _check_source_path(source, target):
     if source is None:
         return
     source = os.fspath(source)
-    if source and not source.startswith(("hf:", "ms:")):
-        same_path = os.path.realpath(source) == os.path.realpath(target)
-        if same_path or (
-            os.path.exists(source) and os.path.exists(target)
-            and os.path.samefile(source, target)
-        ):
-            raise ValueError("Storage output must be distinct from the input source")
+    if source and not source.startswith(("hf:", "ms:")) and _same_file(source, target):
+        raise ValueError("Storage output must be distinct from the input source")
 
 
 class DataFlowStorage(ABC):
@@ -1095,7 +1098,40 @@ class BatchedFileStorage(FileStorage):
                 frame.attrs["dataflow_source_locations"] = locations[start:start + self.batch_size]
             self.batch_step = batch_step
             yield frame
-    
+
+    def _write_csv_batch(self, file_path: str, dataframe: pd.DataFrame) -> None:
+        if self.batch_step and dataframe.empty:
+            has_header = os.path.exists(file_path) and os.path.getsize(file_path) > 0
+            if has_header and dataframe.index.empty:
+                return
+            if not has_header and dataframe.columns.empty:
+                return
+
+        columns = list(map(str, dataframe.columns))
+        if len(columns) != len(set(columns)):
+            raise ValueError("CSV batch column names must be unique")
+
+        mode = "w" if self.batch_step == 0 else "a+"
+        with open(file_path, mode, encoding="utf-8", newline="") as stream:
+            if stream.tell() == 0:
+                if columns:
+                    dataframe.to_csv(stream, index=False, header=columns)
+                return
+
+            stream.seek(0)
+            header = next(csv.reader(stream, strict=True), [])
+            names = set(header)
+            if not header or len(header) != len(names):
+                raise ValueError("Cannot append to a CSV with a missing or ambiguous header")
+            if columns != header:
+                extra = [column for column in columns if column not in names]
+                if extra:
+                    raise ValueError(f"Columns missing from the CSV header: {extra}")
+                dataframe.columns = columns
+                dataframe = dataframe.reindex(columns=header, fill_value="")
+            stream.seek(0, os.SEEK_END)
+            dataframe.to_csv(stream, index=False, header=False)
+
     def write(self, data: Any) -> Any:
         """
         Write data to current file managed by storage.
@@ -1127,17 +1163,7 @@ class BatchedFileStorage(FileStorage):
                 if len(dataframe):
                     dataframe.to_json(f, orient="records", lines=True, force_ascii=False)
         elif self.cache_type == "csv":
-            if dataframe.empty and len(dataframe.columns) == 0:
-                if self.batch_step == 0:
-                    open(file_path, 'w', encoding='utf-8').close()
-            else:
-                write_header = (
-                    self.batch_step == 0
-                    or not os.path.exists(file_path)
-                    or os.path.getsize(file_path) == 0
-                )
-                open_mode = 'w' if self.batch_step == 0 else 'a'
-                dataframe.to_csv(file_path, index=False, header=write_header, mode=open_mode)
+            self._write_csv_batch(file_path, dataframe)
         else:
             raise ValueError(f"Unsupported file type: {self.cache_type}, output file should end with jsonl, csv")
         

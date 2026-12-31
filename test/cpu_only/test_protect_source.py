@@ -1,9 +1,10 @@
 import json
+import os
 
 import pytest
 
 from dataflow.operators.general_text import LowercaseRefiner
-from dataflow.pipeline import BatchedPipelineABC
+from dataflow.pipeline import BatchedPipelineABC, PipelineABC
 from dataflow.utils.storage import (
     BatchedFileStorage,
     FileStorage,
@@ -92,8 +93,6 @@ def test_resume_checks_all_pending_outputs_before_writing(tmp_path):
 
 @pytest.mark.parametrize("link", ["symlink", "hardlink"])
 def test_source_aliases(tmp_path, link):
-    import os
-
     source = tmp_path / "input.jsonl"
     source.write_bytes(b'{"text":"ABC"}\n')
     target = tmp_path / "p_step1.jsonl"
@@ -119,3 +118,122 @@ def test_wrapper_batch_cache_cannot_overwrite_source(tmp_path, batch):
         op.run(storage.step(), input_key="text")
     assert source.read_bytes() == original
     assert not (tmp_path / "p_step1.jsonl").exists()
+
+
+def two_steps(base, first, second):
+    class TwoSteps(base):
+        def __init__(self):
+            super().__init__()
+            self.lower = LowercaseRefiner()
+
+        def forward(self):
+            self.lower.run(first.step(), input_key="text")
+            self.lower.run(second.step(), input_key="text")
+
+    pipeline = TwoSteps()
+    pipeline.compile()
+    return pipeline
+
+
+@pytest.mark.parametrize("base", [PipelineABC, BatchedPipelineABC])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_output_cannot_overwrite_another_storage_input(tmp_path, base, reverse):
+    source = tmp_path / "p_step1.jsonl"
+    other = tmp_path / "other.jsonl"
+    original = b'{"text":"KEEP"}\n'
+    source.write_bytes(original)
+    other.write_bytes(b'{"text":"OTHER"}\n')
+    a = FileStorage(str(source), str(tmp_path), "safe")
+    b = FileStorage(str(other), str(tmp_path), "p")
+    pipeline = two_steps(base, b, a) if reverse else two_steps(base, a, b)
+
+    with pytest.raises(ValueError, match="source"):
+        pipeline.forward()
+
+    assert source.read_bytes() == original
+    assert not (tmp_path / "safe_step1.jsonl").exists()
+
+
+@pytest.mark.parametrize("base", [PipelineABC, BatchedPipelineABC])
+def test_output_cannot_create_another_storage_input(tmp_path, base):
+    source = tmp_path / "input.jsonl"
+    source.write_bytes(b'{"text":"ABC"}\n')
+    # Windows path comparisons must ignore case even before the file exists.
+    missing = tmp_path / ("P_STEP1.jsonl" if os.name == "nt" else "p_step1.jsonl")
+    first = FileStorage(str(source), str(tmp_path), "p")
+    second = FileStorage(str(missing), str(tmp_path), "q")
+    pipeline = two_steps(base, first, second)
+
+    with pytest.raises(ValueError, match="source"):
+        pipeline.forward()
+
+    assert not missing.exists()
+    assert not (tmp_path / "q_step1.jsonl").exists()
+
+
+def test_shared_storage_chain_can_rerun(tmp_path):
+    source = tmp_path / "input.jsonl"
+    for text in ("ABC", "UPDATED"):
+        source.write_text(json.dumps({"text": text}) + "\n")
+        storage = FileStorage(str(source), str(tmp_path), "p")
+        two_steps(PipelineABC, storage, storage).forward()
+
+        assert json.loads((tmp_path / "p_step2.jsonl").read_text()) == {"text": text.lower()}
+        assert json.loads(source.read_text()) == {"text": text}
+
+
+def test_resume_keeps_skipped_input_protected_from_other_writers(tmp_path):
+    source = tmp_path / "source.jsonl"
+    original = b'{"text":"KEEP"}\n'
+    source.write_bytes(original)
+    os.link(source, tmp_path / "p_step1.jsonl")
+    other = tmp_path / "other.jsonl"
+    other.write_bytes(b'{"text":"OTHER"}\n')
+    first = BatchedFileStorage(str(source), str(tmp_path), "safe")
+    second = BatchedFileStorage(str(other), str(tmp_path), "p")
+
+    with pytest.raises(ValueError, match="source"):
+        two_steps(BatchedPipelineABC, first, second).forward(
+            resume_step=1, resume_from_last=False, batch_size=1
+        )
+
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("name", ["p_last_success_step.txt", ".lock", "manifest.json"])
+def test_checkpoint_metadata_cannot_alias_input(tmp_path, name):
+    source = tmp_path / "input.jsonl"
+    original = b'{"text":"ABC"}\n'
+    source.write_bytes(original)
+    os.link(source, tmp_path / name)
+    pipeline = Lower(FileStorage(str(source), str(tmp_path), "p"))
+    pipeline.compile()
+
+    with pytest.raises(ValueError, match="source"):
+        if name.endswith(".txt"):
+            # An existing cache without a manifest selects the legacy cursor.
+            (tmp_path / "p_step1.jsonl").write_bytes(b"")
+            pipeline.forward()
+        else:
+            pipeline.forward(checkpoint_dir=tmp_path, checkpoint_config={})
+
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("alias", ["p_step1.jsonl", "manifest.json"])
+def test_automatic_checkpoint_lock_cannot_modify_other_files(tmp_path, alias):
+    source = tmp_path / "input.jsonl"
+    source.write_bytes(b'{"text":"ABC"}\n')
+    directory = tmp_path / ".dataflow_checkpoint"
+    directory.mkdir()
+    (directory / "manifest.json").write_bytes(b"{}")
+    target = tmp_path / alias if alias == "p_step1.jsonl" else directory / alias
+    target.write_bytes(b"unchanged")
+    os.link(target, directory / ".lock")
+    pipeline = Lower(FileStorage(str(source), str(tmp_path), "p"))
+    pipeline.compile()
+
+    with pytest.raises(ValueError, match="conflicts"):
+        pipeline.forward()
+
+    assert target.read_bytes() == b"unchanged"
