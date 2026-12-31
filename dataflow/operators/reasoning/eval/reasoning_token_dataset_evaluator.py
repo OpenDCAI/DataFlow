@@ -1,3 +1,5 @@
+from statistics import median
+
 from dataflow.utils.registry import OPERATOR_REGISTRY
 from dataflow import get_logger
 from dataflow.core import OperatorABC
@@ -61,11 +63,11 @@ class ReasoningTokenDatasetEvaluator(OperatorABC):
         questions_min = min(questions_tokens_length) if questions_tokens_length else 0
         questions_max = max(questions_tokens_length) if questions_tokens_length else 0
         questions_mean = sum(questions_tokens_length) / len(questions_tokens_length) if questions_tokens_length else 0
-        questions_median = sorted(questions_tokens_length)[len(questions_tokens_length) // 2] if questions_tokens_length else 0
+        questions_median = median(questions_tokens_length) if questions_tokens_length else 0
         answers_min = min(answers_tokens_length) if answers_tokens_length else 0
         answers_max = max(answers_tokens_length) if answers_tokens_length else 0
         answers_mean = sum(answers_tokens_length) / len(answers_tokens_length) if answers_tokens_length else 0
-        answers_median = sorted(answers_tokens_length)[len(answers_tokens_length) // 2] if answers_tokens_length else 0
+        answers_median = median(answers_tokens_length) if answers_tokens_length else 0
         token_info = {
             "questions_zeros_count": questions_zeros_count,
             "answers_zeros_count": answers_zeros_count,
