@@ -1022,8 +1022,13 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
 
             for idx, resp in zip(row_indices, responses):
                 ok = self._resolve_judge_response(resp)
-                df.at[idx, output_eval_score_key] = 1.0 if ok else 0.0
                 df.at[idx, output_eval_pred_key] = None
+                if ok is None:
+                    # No verdict: the judge failed, the answer is not wrong.
+                    df.at[idx, output_eval_valid_key] = False
+                    df.at[idx, output_eval_error_key] = "semantic_judge_no_verdict"
+                    continue
+                df.at[idx, output_eval_score_key] = 1.0 if ok else 0.0
                 df.at[idx, output_eval_valid_key] = True    
                 df.at[idx, output_eval_error_key] = ""
 
@@ -1389,29 +1394,21 @@ class UnifiedBenchDatasetEvaluator(OperatorABC):
     # -----------------------------
     # 语义 judge 响应解析（兼容你旧逻辑）
     # -----------------------------
-    def _resolve_judge_response(self, response: Any) -> bool:
+    def _resolve_judge_response(self, response: Any) -> Optional[bool]:
+        """Return the judge's verdict, or None when the reply holds no clear one."""
         if response is None or (isinstance(response, str) and response.strip() == ""):
             self.empty_responses_count += 1
-            return False
-        try:
-            s = str(response)
-            # 尝试 json
-            try:
-                obj = json.loads(s)
-                if isinstance(obj, dict) and "judgement_result" in obj:
-                    return bool(obj["judgement_result"])
-            except Exception:
-                pass
+            return None
 
-            pattern = re.compile(r'"judgement_result"\s*:\s*(true|false)', re.IGNORECASE)
-            m = pattern.search(s)
-            if m:
-                return m.group(1).lower() == "true"
-            # fallback
-            return ("true" in s.lower()) and ("false" not in s.lower())
-        except Exception as e:
-            self.logger.error(f"Response format error: {response}. Error: {e}")
-            return False
+        s = str(response)
+        verdicts = re.findall(r"judgement_result\W*(true|false)\b", s, re.IGNORECASE)
+        if not verdicts and "judgement_result" not in s:
+            verdicts = re.findall(r"\b(true|false)\b", s, re.IGNORECASE)
+        verdicts = {verdict.lower() for verdict in verdicts}
+        if len(verdicts) != 1:
+            self.logger.error(f"No clear verdict in judge response: {response}")
+            return None
+        return verdicts == {"true"}
 
     # -----------------------------
     # 描述
