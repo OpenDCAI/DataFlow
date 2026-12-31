@@ -51,7 +51,7 @@ symspellpy
 simhash
 
 # knowledge base cleaning
-chonkie
+chonkie<2.0.0 # 2.0.0 no longer has SemanticChunker
 trafilatura
 lxml_html_clean
 pymupdf
