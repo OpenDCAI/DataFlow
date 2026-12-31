@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from dataflow.operators.general_text import HashDeduplicateFilter
+from dataflow.operators.text_pt import CCNetDeduplicateFilter
 from dataflow.utils.storage import DataFlowStorage
 
 
@@ -27,9 +28,15 @@ class MemoryStorage(DataFlowStorage):
         return "memory://hash-dedup-field-boundaries"
 
 
-@pytest.mark.parametrize("hash_func", ["md5", "sha256", "xxh3"])
+@pytest.fixture(params=["md5", "sha256", "xxh3", "ccnet"])
+def dedup_filter(request):
+    if request.param == "ccnet":
+        return CCNetDeduplicateFilter()
+    return HashDeduplicateFilter(hash_func=request.param)
+
+
 @pytest.mark.parametrize("answer_key", ["answer", "", '答案"\n:'])
-def test_distinct_fields_survive_embedded_field_markers(hash_func, answer_key):
+def test_distinct_fields_survive_embedded_field_markers(dedup_filter, answer_key):
     # Both rows produce the same text when fields are joined with a field-name
     # delimiter. The third row is a real duplicate and must still be removed.
     marker = f"\n{answer_key}:\n"
@@ -43,7 +50,7 @@ def test_distinct_fields_survive_embedded_field_markers(hash_func, answer_key):
     )
     storage = MemoryStorage(dataframe)
 
-    result_keys = HashDeduplicateFilter(hash_func=hash_func).run(
+    result_keys = dedup_filter.run(
         storage, input_keys=["question", answer_key], output_key="unique"
     )
 
@@ -53,8 +60,7 @@ def test_distinct_fields_survive_embedded_field_markers(hash_func, answer_key):
     assert result_keys == ["unique"]
 
 
-@pytest.mark.parametrize("hash_func", ["md5", "sha256", "xxh3"])
-def test_empty_unicode_and_escaped_fields_remain_distinct(hash_func):
+def test_empty_unicode_and_escaped_fields_remain_distinct(dedup_filter):
     pairs = [
         ("", ""),
         ("", "a"),
@@ -68,17 +74,14 @@ def test_empty_unicode_and_escaped_fields_remain_distinct(hash_func):
     ]
     storage = MemoryStorage(pd.DataFrame(pairs + pairs, columns=["left", "right"]))
 
-    HashDeduplicateFilter(hash_func=hash_func).run(
-        storage, input_keys=["left", "right"]
-    )
+    dedup_filter.run(storage, input_keys=["left", "right"])
 
     assert list(zip(storage.result["left"], storage.result["right"])) == pairs
     assert storage.result.index.tolist() == list(range(len(pairs)))
 
 
-@pytest.mark.parametrize("hash_func", ["md5", "sha256", "xxh3"])
 @pytest.mark.parametrize("value", [1, None, True, float("nan"), ["text"]])
-def test_multi_field_values_keep_existing_string_conversion(hash_func, value):
+def test_multi_field_values_keep_existing_string_conversion(dedup_filter, value):
     storage = MemoryStorage(
         pd.DataFrame(
             {"left": [value, str(value)], "right": ["same", "same"]},
@@ -86,23 +89,20 @@ def test_multi_field_values_keep_existing_string_conversion(hash_func, value):
         )
     )
 
-    HashDeduplicateFilter(hash_func=hash_func).run(
-        storage, input_keys=["left", "right"]
-    )
+    dedup_filter.run(storage, input_keys=["left", "right"])
 
     # Multi-field inputs have always compared each value's string form.
     assert storage.result.index.tolist() == [0]
 
 
-@pytest.mark.parametrize("hash_func", ["md5", "sha256", "xxh3"])
 @pytest.mark.parametrize(
     "key_argument", [{"input_key": "text"}, {"input_keys": ["text"]}]
 )
-def test_single_field_inputs_keep_existing_behavior(hash_func, key_argument):
+def test_single_field_inputs_keep_existing_behavior(dedup_filter, key_argument):
     texts = ["hello", "hello\nworld", "hello", "中文😀", "", ""]
     storage = MemoryStorage(pd.DataFrame({"text": texts}))
 
-    HashDeduplicateFilter(hash_func=hash_func).run(storage, **key_argument)
+    dedup_filter.run(storage, **key_argument)
 
     assert storage.result["text"].tolist() == ["hello", "hello\nworld", "中文😀", ""]
     assert storage.result.index.tolist() == [0, 1, 3, 4]
