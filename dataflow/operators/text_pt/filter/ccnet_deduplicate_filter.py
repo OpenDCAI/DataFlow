@@ -1,4 +1,5 @@
 import hashlib
+import json
 import struct
 from tqdm import tqdm
 from dataflow import get_logger
@@ -94,7 +95,7 @@ class CCNetDeduplicateFilter(OperatorABC):
         labels = [0] * len(dataframe)
         for idx, sample in tqdm(enumerate(dataframe.to_dict(orient='records')), desc=f"Implementing {self.__class__.__name__}", total=len(dataframe)):
             if input_keys is not None and len(input_keys) > 1:
-                text = '\n'.join([f"{k}:\n{sample[k]}" for k in input_keys])
+                text = json.dumps([str(sample[k]) for k in input_keys], ensure_ascii=False)
             else:
                 text = sample[self.input_key if input_keys is None else input_keys[0]]
             text = text.encode('utf-8')
